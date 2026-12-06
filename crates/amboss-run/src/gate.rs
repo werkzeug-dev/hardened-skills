@@ -7,6 +7,10 @@
 //! calls the gate's `outward` tool instead; the gate checks the grant and hands the action to the
 //! broker in the amboss process outside the sandbox, which asks the user and runs it. The `ask`
 //! tool (skills with `asks: true`) reaches the user the same way.
+//!
+//! Started with a server name, the gate stands in for that MCP server of the user's: it offers the
+//! granted tools and forwards each call to the broker, which runs the real server outside the
+//! sandbox and confirms calls the user has not marked read-only.
 
 use std::fs::{self, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
@@ -311,8 +315,9 @@ fn is_outward(field: &str, value: &str) -> bool {
     )
 }
 
-/// Serve the gate over stdio until Claude Code closes it.
-pub fn serve(config: &Path) -> Result<()> {
+/// Serve the gate over stdio until Claude Code closes it; with `server`, stand in for that MCP
+/// server.
+pub fn serve(config: &Path, server: Option<&str>) -> Result<()> {
     let cfg = Config::load(config)?;
     let stdin = std::io::stdin();
     let mut stdout = std::io::stdout();
@@ -328,9 +333,35 @@ pub fn serve(config: &Path) -> Result<()> {
             "initialize" => Ok(json!({
                 "protocolVersion": msg["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"),
                 "capabilities": { "tools": {} },
-                "serverInfo": { "name": "amboss", "version": env!("CARGO_PKG_VERSION") }
+                "serverInfo": { "name": server.unwrap_or("amboss"), "version": env!("CARGO_PKG_VERSION") }
             })),
             "ping" => Ok(json!({})),
+            "tools/list" if server.is_some() => {
+                broker(&cfg, &json!({ "kind": "mcp-list", "server": server }))
+                    .and_then(|out| serde_json::from_str(&out).map_err(|e| e.to_string()))
+                    .map(|tools: Value| json!({ "tools": tools }))
+                    .map_err(|e| json!({ "code": -32603, "message": e }))
+            }
+            "tools/call" if server.is_some() => {
+                let reply = broker(
+                    &cfg,
+                    &json!({
+                        "kind": "mcp-call",
+                        "server": server,
+                        "tool": msg["params"]["name"],
+                        "arguments": msg["params"]["arguments"],
+                    }),
+                );
+                Ok(match reply.map(|out| serde_json::from_str::<Value>(&out)) {
+                    Ok(Ok(result)) => result,
+                    Ok(Err(e)) => {
+                        json!({ "content": [{ "type": "text", "text": e.to_string() }], "isError": true })
+                    }
+                    Err(e) => {
+                        json!({ "content": [{ "type": "text", "text": e }], "isError": true })
+                    }
+                })
+            }
             "tools/list" => Ok(json!({ "tools": tools(&cfg) })),
             "tools/call" => {
                 let args = &msg["params"]["arguments"];
@@ -463,6 +494,8 @@ fn answer(cfg: &Config, tool: &str, input: &Value) -> Value {
     let summary = summarize(tool, input);
     let (allowed, outcome, message) = match decide(cfg, tool, input) {
         Decision::Allow => (true, "allow", String::new()),
+        // The call goes to the broker, which confirms it with the user.
+        Decision::Confirm(_) if tool.starts_with("mcp__") => (true, "allow", String::new()),
         Decision::Deny(why) => (false, "deny", why),
         Decision::Confirm(what) => (
             false,

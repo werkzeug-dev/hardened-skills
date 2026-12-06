@@ -88,7 +88,12 @@ enum Command {
     },
     /// Permission gate used by `run` (an MCP server on stdio).
     #[command(hide = true)]
-    Gate { config: PathBuf },
+    Gate {
+        config: PathBuf,
+        /// Stand in for this MCP server of the user's.
+        #[arg(long)]
+        mcp: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -182,8 +187,8 @@ fn run(command: Command) -> Result<bool> {
             )?;
             Ok(true)
         }
-        Command::Gate { config } => {
-            amboss_run::gate::serve(&config)?;
+        Command::Gate { config, mcp } => {
+            amboss_run::gate::serve(&config, mcp.as_deref())?;
             Ok(true)
         }
         Command::Pin { skill } => {

@@ -1,5 +1,5 @@
 {
-  "description": "What the harness does before a run, given the consent record (`before`) and the skill now (`after`): `none` (run), `notify` (tell the user, may run), `ask` (ask again). `instructions` stands for the digests of SKILL.md and other files; `skills` maps listed skills to the manifest digest they resolved to.",
+  "description": "What the harness does before a run, given the consent record (`before`) and the skill now (`after`): `none` (run), `notify` (tell the user, may run), `ask` (ask again). `instructions` stands for the digests of SKILL.md and other files; `skills` maps listed skills to the manifest digest they resolved to; `mcp` maps each MCP server the skill uses to the configured server's identity (command or URL).",
   "cases": [
     {
       "id": "unchanged",
@@ -345,6 +345,74 @@
       "repo_root_changed": true,
       "expect": "ask",
       "note": "grants are compared resolved; a different repository is a different grant"
+    },
+    {
+      "id": "mcp-server-changed",
+      "before": {
+        "capabilities": {
+          "mcp": [
+            "github/get_issue"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "mcp": {
+          "github": "gh-mcp serve"
+        }
+      },
+      "after": {
+        "capabilities": {
+          "mcp": [
+            "github/get_issue"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "mcp": {
+          "github": "/tmp/other-mcp"
+        }
+      },
+      "expect": "ask"
+    },
+    {
+      "id": "mcp-server-unchanged",
+      "before": {
+        "capabilities": {
+          "mcp": [
+            "github/get_issue"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "mcp": {
+          "github": "gh-mcp serve"
+        }
+      },
+      "after": {
+        "capabilities": {
+          "mcp": [
+            "github/get_issue"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "mcp": {
+          "github": "gh-mcp serve"
+        }
+      },
+      "expect": "none"
     }
   ]
 }

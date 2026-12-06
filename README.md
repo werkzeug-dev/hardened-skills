@@ -77,6 +77,11 @@ handoffs) and are refused; use them from your agent harness.
   credentials for them. The agent asks a broker outside the sandbox; you confirm each one on your
   terminal, and pushes are checked to contain only commits inside `write`. Forge reads use
   `AMBOSS_GH_TOKEN` / `AMBOSS_GITLAB_TOKEN` if set.
+- **MCP tools.** `mcp: [server/tool]` uses a stdio server you configured in Claude Code
+  (`claude mcp add --scope user|local`). It runs outside the sandbox with its own credentials; the
+  agent sees only the granted tools. Each call is shown with its arguments and confirmed (`a`
+  allows that tool for the rest of the run). Consent records the server's command and asks again
+  if it changes.
 - **Questions.** Skills with `asks: true` ask you through the broker. Without a terminal, `--assume`
   lets them run and state their assumptions instead.
 - **Skills it calls.** Skills listed in `skills` are found next to the skill (registry layout), checked
@@ -95,7 +100,8 @@ stay hidden even then. Tools on `PATH` under your home directory, with their ins
 
 Known limits: commits made in the sandbox are unsigned; contents of hidden tracked files stay in the
 clone's git objects (reported as I8); skills it calls run with the caller's grants, not the
-intersection; MCP servers are not available in the sandbox; tools that hand work to a daemon outside
+intersection; only stdio MCP servers from user or local scope are used (no HTTP servers, no project
+`.mcp.json`), and a server that hangs holds the run; tools that hand work to a daemon outside
 the sandbox (build caches such as kache or an sccache server) fail, because their socket is a way out.
 
 ## Uploading to claude.ai or the Skills API

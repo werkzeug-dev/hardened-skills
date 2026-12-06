@@ -6,14 +6,15 @@
 //! 2. Clone the project copy-on-write and remove what the skill may not read.
 //! 3. Run `claude -p` under Seatbelt: reads confined to the system, the toolchain and the grants;
 //!    writes only in the run; network only through the egress proxy; every tool use checked by the
-//!    permission gate. Outward actions run outside the sandbox through the broker after the user
-//!    confirms them.
+//!    permission gate. Outward actions and the user's MCP servers run outside the sandbox through
+//!    the broker, which confirms them with the user.
 //! 4. Compare the clone with the project; keep what the capabilities explain, drop the rest.
 //! 5. Show one patch, apply it on approval.
 //!
 //! ponytail: macOS (Seatbelt) and Claude Code only; Linux (bubblewrap) and codex come next.
 
 pub mod gate;
+pub mod mcp;
 pub mod proxy;
 pub mod review;
 pub mod sandbox;
@@ -157,6 +158,7 @@ in a terminal, or pass --assume to let it proceed on assumptions it states."
         .join("skills")
         .join(short_id(&skill.name, &skill.identity));
     let grants = Grants::resolve(skill.caps(), &roots)?;
+    let servers = mcp::resolve(skill.caps(), &roots.home, roots.project())?;
     let agent_state = if AGENT_TOKENS.iter().any(|k| std::env::var_os(k).is_some()) {
         "private"
     } else {
@@ -183,7 +185,14 @@ in a terminal, or pass --assume to let it proceed on assumptions it states."
     };
     eprintln!(
         "{}",
-        describe(&skill, &roots, &network, &helpers, (enforcement, &unmet))
+        describe(
+            &skill,
+            &roots,
+            &network,
+            &helpers,
+            &servers,
+            (enforcement, &unmet)
+        )
     );
     let record = json!({
         "capabilities": skill.caps(),
@@ -194,6 +203,7 @@ in a terminal, or pass --assume to let it proceed on assumptions it states."
         "skills": helpers.digests,
         "roots": roots.project(),
         "enforcement": enforcement,
+        "mcp": servers.iter().map(|(n, s)| (n.clone(), s.identity())).collect::<BTreeMap<_, _>>(),
     });
     let consent_file = state_root.join("consent").join(format!(
         "{}.json",
@@ -225,7 +235,7 @@ in a terminal, or pass --assume to let it proceed on assumptions it states."
         broker: run_dir.join("broker.sock"),
         asks: can_ask,
     };
-    let exe = write_gate(&run_dir, &gate_cfg)?;
+    let exe = write_gate(&run_dir, &gate_cfg, servers.keys())?;
     let agent = if agent_state == "private" {
         AgentState::Private(run_dir.join("agent"))
     } else {
@@ -269,7 +279,13 @@ in a terminal, or pass --assume to let it proceed on assumptions it states."
         (can_ask, asks && opts.assume),
     );
     let (ok, denied) = std::thread::scope(|scope| -> Result<(bool, bool)> {
-        scope.spawn(|| broker(&listener, &name, &gate_cfg, &ws, &grants));
+        let mcp = Mcp {
+            servers,
+            clients: BTreeMap::new(),
+            read_only: Vec::new(),
+            cwd: roots.project().to_path_buf(),
+        };
+        scope.spawn(|| broker(&listener, &name, &gate_cfg, &ws, &grants, mcp));
         let result = run_agent(&claude, &run_dir, &ws, &prompt, &env);
         // Wake the broker so it sees the run is over.
         if let Ok(mut s) = std::os::unix::net::UnixStream::connect(&gate_cfg.broker) {
@@ -410,17 +426,29 @@ fn history_has_hidden(ws: &Workspace, grants: &Grants) -> bool {
 }
 
 /// Write the permission gate's config and the MCP config that starts it; returns the amboss binary.
-fn write_gate(run_dir: &Path, cfg: &gate::Config) -> Result<PathBuf> {
-    std::fs::write(run_dir.join("gate.json"), cfg.to_json().to_string())?;
+/// Each MCP server the skill uses gets a gate standing in for it under its own name.
+fn write_gate<'a>(
+    run_dir: &Path,
+    cfg: &gate::Config,
+    servers: impl Iterator<Item = &'a String>,
+) -> Result<PathBuf> {
+    let config = run_dir.join("gate.json");
+    std::fs::write(&config, cfg.to_json().to_string())?;
     let exe = std::env::current_exe()?.canonicalize()?;
+    let mut entries = serde_json::Map::new();
+    entries.insert(
+        "amboss".into(),
+        json!({ "type": "stdio", "command": exe, "args": ["gate", config] }),
+    );
+    for name in servers {
+        entries.insert(
+            name.clone(),
+            json!({ "type": "stdio", "command": exe, "args": ["gate", config, "--mcp", name] }),
+        );
+    }
     std::fs::write(
         run_dir.join("mcp.json"),
-        json!({ "mcpServers": { "amboss": {
-            "type": "stdio",
-            "command": exe,
-            "args": ["gate", run_dir.join("gate.json")]
-        }}})
-        .to_string(),
+        json!({ "mcpServers": entries }).to_string(),
     )?;
     Ok(exe)
 }
@@ -592,6 +620,7 @@ fn broker(
     cfg: &gate::Config,
     ws: &Workspace,
     grants: &Grants,
+    mut mcp: Mcp,
 ) {
     for stream in listener.incoming() {
         let Ok(mut stream) = stream else { continue };
@@ -624,6 +653,14 @@ fn broker(
                     .collect();
                 outward(name, cfg, ws, grants, &argv)
             }
+            Some("mcp-list") => mcp.list(cfg, request["server"].as_str().unwrap_or("")),
+            Some("mcp-call") => mcp.call(
+                name,
+                cfg,
+                request["server"].as_str().unwrap_or(""),
+                request["tool"].as_str().unwrap_or(""),
+                &request["arguments"],
+            ),
             _ => (false, "unknown request".into()),
         };
         let _ = writeln!(stream, "{}", json!({ "ok": ok, "output": output }));
@@ -665,6 +702,98 @@ fn outward(
         Ok(out) => (true, out),
         Err(e) => (false, format!("{e:#}")),
     }
+}
+
+/// The user's MCP servers the skill uses, started on first use outside the sandbox.
+struct Mcp {
+    servers: BTreeMap<String, mcp::Server>,
+    clients: BTreeMap<String, mcp::Client>,
+    /// `server/tool`s the user let run without confirming, for this run.
+    read_only: Vec<String>,
+    /// Where servers start: the project itself, as they would from Claude Code.
+    cwd: PathBuf,
+}
+
+impl Mcp {
+    fn client(&mut self, server: &str) -> Result<&mut mcp::Client> {
+        if !self.clients.contains_key(server) {
+            let config = self
+                .servers
+                .get(server)
+                .with_context(|| format!("the MCP server {server} is not available"))?;
+            let client = mcp::Client::start(config, &self.cwd)?;
+            self.clients.insert(server.to_string(), client);
+        }
+        Ok(self.clients.get_mut(server).expect("inserted"))
+    }
+
+    /// The server's tools the skill is granted, for the gate standing in for it.
+    fn list(&mut self, cfg: &gate::Config, server: &str) -> (bool, String) {
+        let result = self.client(server).and_then(mcp::Client::tools);
+        match result {
+            Ok(tools) => {
+                let granted: Vec<Value> = tools
+                    .into_iter()
+                    .filter(|t| {
+                        granted_mcp(
+                            cfg,
+                            &format!("{server}/{}", t["name"].as_str().unwrap_or("")),
+                        )
+                    })
+                    .collect();
+                (true, Value::from(granted).to_string())
+            }
+            Err(e) => (false, format!("{e:#}")),
+        }
+    }
+
+    /// One call: checked against the grants (held here, not in the run's writable gate config),
+    /// confirmed unless the user marked the tool read-only for this run, then run.
+    fn call(
+        &mut self,
+        name: &str,
+        cfg: &gate::Config,
+        server: &str,
+        tool: &str,
+        arguments: &Value,
+    ) -> (bool, String) {
+        let full = format!("{server}/{tool}");
+        if !granted_mcp(cfg, &full) {
+            return (
+                false,
+                format!("the MCP tool {full} is not granted to this skill"),
+            );
+        }
+        if !self.read_only.contains(&full) {
+            let shown = serde_json::to_string_pretty(arguments).unwrap_or_default();
+            let question = format!(
+                "\n\x1b[1mamboss: {name} wants to call the MCP tool {full} outside the sandbox, \
+with these arguments:\x1b[0m\n  {}\nAllow? [y/N, a = always for {full} in this run] ",
+                shown.replace('\n', "\n  ")
+            );
+            match prompt_tty(&question).as_deref().map(str::trim) {
+                Some("y" | "Y" | "yes") => {}
+                Some("a" | "A") => self.read_only.push(full.clone()),
+                Some(_) => return (false, format!("the user declined the call to {full}")),
+                None => {
+                    return (
+                        false,
+                        "MCP calls need confirmation, but there is no terminal to ask on".into(),
+                    );
+                }
+            }
+        }
+        match self.client(server).and_then(|c| c.call(tool, arguments)) {
+            Ok(result) => (true, result.to_string()),
+            Err(e) => (false, format!("{e:#}")),
+        }
+    }
+}
+
+fn granted_mcp(cfg: &gate::Config, full: &str) -> bool {
+    cfg.caps["mcp"]
+        .as_array()
+        .is_some_and(|v| v.iter().any(|t| t == full))
 }
 
 /// Print `question` on the terminal and read one line.
@@ -943,6 +1072,7 @@ fn describe(
     roots: &Roots,
     network: &[String],
     helpers: &Helpers,
+    servers: &BTreeMap<String, mcp::Server>,
     (level, unmet): (&str, &[String]),
 ) -> String {
     let caps = skill.caps();
@@ -1038,8 +1168,16 @@ to a read-only token for this repository"
             outward.join(", ")
         ));
     }
-    if !list("mcp").is_empty() {
-        lines.push("  note     MCP tools are not available in amboss run".into());
+    for (server, config) in servers {
+        let tools: Vec<String> = list("mcp")
+            .into_iter()
+            .filter(|t| t.split_once('/').is_some_and(|(s, _)| s == server))
+            .collect();
+        lines.push(format!(
+            "  mcp      {} via `{}` (each call confirmed, outside the sandbox)",
+            tools.join(", "),
+            config.identity()
+        ));
     }
     if !helpers.available.is_empty() {
         let names: Vec<&str> = helpers

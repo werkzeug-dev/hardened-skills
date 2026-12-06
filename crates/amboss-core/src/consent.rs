@@ -2,7 +2,8 @@
 //! Consent (README "Consent"): what a harness does before a run, given the consent record and the
 //! skill now. Records are JSON objects with `capabilities`, `context`, `asks`, `signer`,
 //! `instructions` (digest of the files), `skills` (name → resolved manifest digest), `roots`
-//! (where placeholders resolved) and `enforcement`.
+//! (where placeholders resolved), `enforcement` and `mcp` (server name → the configured server's
+//! command or URL).
 
 use serde_json::Value;
 
@@ -37,6 +38,11 @@ pub fn change(before: &Value, after: &Value) -> Change {
             Some(s) => format!("signed by {s} now"),
             None => "no longer signed".into(),
         });
+    }
+    for (server, identity) in after["mcp"].as_object().into_iter().flatten() {
+        if before["mcp"].get(server).is_some_and(|b| b != identity) {
+            ask.push(format!("the MCP server {server} now runs {identity}"));
+        }
     }
     if before["enforcement"] == "isolated" && after["enforcement"] == "not isolated" {
         ask.push("this run is not isolated".into());
