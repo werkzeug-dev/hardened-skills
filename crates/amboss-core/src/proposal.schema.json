@@ -1,0 +1,118 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "context",
+    "asks",
+    "capabilities",
+    "skills",
+    "notes"
+  ],
+  "properties": {
+    "context": {
+      "type": "string",
+      "enum": [
+        "isolated",
+        "conversation"
+      ]
+    },
+    "asks": {
+      "type": "boolean"
+    },
+    "capabilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "read",
+        "write",
+        "git",
+        "forge",
+        "run",
+        "commands",
+        "network",
+        "mcp"
+      ],
+      "properties": {
+        "read": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "write": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "git": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "read",
+              "branch",
+              "commit",
+              "rewrite",
+              "worktree",
+              "push"
+            ]
+          }
+        },
+        "forge": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "issues:read",
+              "issues:write",
+              "pulls:read",
+              "pulls:write"
+            ]
+          }
+        },
+        "run": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "project-code",
+              "install",
+              "agents"
+            ]
+          }
+        },
+        "commands": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "network": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "mcp": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "skills": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

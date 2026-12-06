@@ -1,0 +1,40 @@
+[workspace]
+resolver = "3"
+members = ["crates/amboss", "crates/amboss-core", "crates/amboss-run"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/werkzeug-dev/hardened-skills"
+publish = false
+
+[workspace.dependencies]
+amboss-core = { path = "crates/amboss-core" }
+amboss-run = { path = "crates/amboss-run" }
+
+anyhow = "1.0.105"
+clap = { version = "4.5", features = ["derive"] }
+jsonschema = { version = "0.64.1", default-features = false }
+serde_json = { version = "1.0.154", features = ["preserve_order"] }
+sha2 = "0.11.3"
+tempfile = "3.27.0"
+yaml_serde = "0.10.7"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+# Pedantic lint that makes test assertions noisier, not clearer.
+assert_is_empty = "allow"
+
+[profile.release]
+codegen-units = 1
+lto = true
+strip = true

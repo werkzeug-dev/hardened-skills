@@ -1,0 +1,423 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/werkzeug-dev/hardened-skills/contract/0.5.0/hardened-skill.schema.json",
+  "title": "hardened.yaml (contract 0.5.0, draft)",
+  "description": "Manifest of a hardened Agent Skill. Normative rules the schema cannot express (strict YAML, forbidden targets, resolved-path checks, files matching the directory) are in README.md and covered by conformance/.",
+  "type": "object",
+  "required": [
+    "version",
+    "capabilities",
+    "files",
+    "hardened-by"
+  ],
+  "properties": {
+    "version": {
+      "const": "0.5.0"
+    },
+    "context": {
+      "enum": [
+        "isolated",
+        "conversation"
+      ],
+      "default": "isolated",
+      "description": "isolated: works from a task description alone. conversation: needs the user's live conversation; never isolated."
+    },
+    "asks": {
+      "type": "boolean",
+      "default": false,
+      "description": "An isolated skill may ask the user questions through the harness. Ignored for conversation skills."
+    },
+    "source": {
+      "$ref": "#/$defs/source"
+    },
+    "capabilities": {
+      "$ref": "#/$defs/capabilities"
+    },
+    "rationale": {
+      "description": "Why the skill needs a capability field. Shown to the user, never binding.",
+      "type": "object",
+      "propertyNames": {
+        "enum": [
+          "read",
+          "write",
+          "git",
+          "forge",
+          "run",
+          "commands",
+          "network",
+          "mcp"
+        ]
+      },
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 300
+      }
+    },
+    "skills": {
+      "description": "Skills this skill invokes or reads: a name, optionally pinned to a manifest digest.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*(@sha256:[0-9a-f]{64})?$"
+      }
+    },
+    "files": {
+      "$ref": "#/$defs/files"
+    },
+    "hardened-by": {
+      "description": "Who produced the manifest. Informational; never trusted.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tool"
+      ],
+      "properties": {
+        "tool": {
+          "type": "string",
+          "minLength": 1
+        },
+        "by": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  },
+  "patternProperties": {
+    "^x-": {
+      "description": "Extensions. Harnesses ignore them and never use them to widen grants."
+    }
+  },
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "description": "Starting other agents only makes sense from the user's session.",
+      "if": {
+        "required": [
+          "capabilities"
+        ],
+        "properties": {
+          "capabilities": {
+            "required": [
+              "run"
+            ],
+            "properties": {
+              "run": {
+                "contains": {
+                  "const": "agents"
+                }
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "context"
+        ],
+        "properties": {
+          "context": {
+            "const": "conversation"
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repo",
+        "path",
+        "commit"
+      ],
+      "properties": {
+        "repo": {
+          "type": "string",
+          "format": "uri",
+          "pattern": "^https://"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "commit": {
+          "type": "string",
+          "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+        },
+        "version": {
+          "type": "string"
+        },
+        "license": {
+          "type": "string"
+        }
+      }
+    },
+    "segments": {
+      "description": "No empty, '.' or '..' segments and no backslashes after the placeholder.",
+      "not": {
+        "pattern": "(/\\.{1,2}(/|$))|//|\\\\|/$"
+      }
+    },
+    "projectPath": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/segments"
+        },
+        {
+          "type": "string",
+          "pattern": "^\\$(REPO_ROOT|WORK_DIR|SKILL_STATE)(/[^/\\\\]+)*$"
+        }
+      ]
+    },
+    "tempPath": {
+      "description": "A file directly in $TEMP_DIR with a literal prefix of at least three characters before any '*'.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/segments"
+        },
+        {
+          "type": "string",
+          "pattern": "^\\$TEMP_DIR/[^/*\\\\]{3}[^/\\\\]*$"
+        }
+      ]
+    },
+    "homePath": {
+      "description": "Below $USER_HOME; the first segment names a file or directory literally.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/segments"
+        },
+        {
+          "type": "string",
+          "pattern": "^\\$USER_HOME/[^/*\\\\]+(/[^/\\\\]+)*$"
+        }
+      ]
+    },
+    "readPath": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/projectPath"
+        },
+        {
+          "$ref": "#/$defs/tempPath"
+        },
+        {
+          "$ref": "#/$defs/homePath"
+        }
+      ]
+    },
+    "writePath": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/projectPath"
+        },
+        {
+          "$ref": "#/$defs/tempPath"
+        }
+      ]
+    },
+    "command": {
+      "description": "Words separated by single spaces. The first names a program (not a path); a word is literal or '*' (one argument); a final '**' matches the remaining arguments.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._+-]+( (\\*|[^\\s*]+))*( \\*\\*)?$"
+    },
+    "host": {
+      "description": "Lowercase DNS name (punycode for IDN) with at least two labels and an alphabetic top-level label, optional :port (default 443); or localhost:<port>. No IP literals or wildcards.",
+      "type": "string",
+      "pattern": "^((([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?)(:[0-9]{1,5})?|localhost:[0-9]{1,5})$"
+    },
+    "capabilities": {
+      "description": "What the skill needs. Everything not listed is denied.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "read": {
+          "description": "Files the skill and every command it starts may read.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/readPath"
+          }
+        },
+        "write": {
+          "description": "Files the skill may change; reviewed before they reach the user, except $SKILL_STATE.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/writePath"
+          }
+        },
+        "git": {
+          "description": "Local history operations; push is outward.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "read",
+              "branch",
+              "commit",
+              "rewrite",
+              "worktree",
+              "push"
+            ]
+          }
+        },
+        "forge": {
+          "description": "The repository's own forge project; *:write is outward.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "issues:read",
+              "issues:write",
+              "pulls:read",
+              "pulls:write"
+            ]
+          }
+        },
+        "run": {
+          "description": "project-code runs any code inside the grants; agents is outward.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "project-code",
+              "install",
+              "agents"
+            ]
+          }
+        },
+        "commands": {
+          "description": "Specific commands, only without run: project-code.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/command"
+          }
+        },
+        "network": {
+          "description": "Reachable hosts. Any reachable host can receive data.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/host"
+          }
+        },
+        "mcp": {
+          "description": "MCP tools as server/tool; outward unless the harness classifies them read-only.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]+/[A-Za-z0-9_-]+$"
+          }
+        }
+      },
+      "allOf": [
+        {
+          "description": "Hooks run project code.",
+          "if": {
+            "required": [
+              "git"
+            ],
+            "properties": {
+              "git": {
+                "contains": {
+                  "const": "commit"
+                }
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "run"
+            ],
+            "properties": {
+              "run": {
+                "contains": {
+                  "const": "project-code"
+                }
+              }
+            }
+          }
+        },
+        {
+          "description": "Install scripts run project code.",
+          "if": {
+            "required": [
+              "run"
+            ],
+            "properties": {
+              "run": {
+                "contains": {
+                  "const": "install"
+                }
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "run"
+            ],
+            "properties": {
+              "run": {
+                "contains": {
+                  "const": "project-code"
+                }
+              }
+            }
+          }
+        },
+        {
+          "description": "run: project-code already allows every command.",
+          "if": {
+            "required": [
+              "run"
+            ],
+            "properties": {
+              "run": {
+                "contains": {
+                  "const": "project-code"
+                }
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "commands"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "files": {
+      "description": "SHA-256 of every file except hardened.yaml, keyed by relative path; SKILL.md included.",
+      "type": "object",
+      "required": [
+        "SKILL.md"
+      ],
+      "propertyNames": {
+        "allOf": [
+          {
+            "pattern": "^[^/\\\\]"
+          },
+          {
+            "not": {
+              "pattern": "(^|/)\\.{1,2}(/|$)|//|\\\\|/$"
+            }
+          }
+        ]
+      },
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^sha256:[0-9a-f]{64}$"
+      }
+    }
+  }
+}

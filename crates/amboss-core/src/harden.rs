@@ -1,0 +1,542 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! `harden`: turn an ordinary skill into a hardened one (instruction-only skills).
+
+use std::fmt::Write as _;
+use std::fs;
+use std::path::Path;
+
+use anyhow::{Context, Result, bail};
+use serde_json::{Map, Value, json};
+
+use crate::agent::{self, Agent};
+use crate::{command, lint, policy, skill};
+
+const MAX_AGENT_ROUNDS: usize = 3;
+
+#[derive(Debug, Default)]
+pub struct Options {
+    /// Ask a local agent CLI to propose capabilities. `None` = deterministic only.
+    pub agent: Option<Agent>,
+    /// `source` (repo, path, commit, optional version and license).
+    pub source: Option<Value>,
+}
+
+#[derive(Debug, Default)]
+pub struct Report {
+    /// Things the user should review: dropped grants, unmapped tools, agent notes.
+    pub warnings: Vec<String>,
+}
+
+/// Harden the skill in `src` into the empty or missing directory `out`. `src` is never modified.
+#[allow(clippy::too_many_lines)] // one linear sequence; splitting it hides the order
+pub fn harden(src: &Path, out: &Path, opts: &Options) -> Result<Report> {
+    let skill_md = fs::read_to_string(src.join(skill::SKILL_MD))
+        .with_context(|| format!("reading {}/SKILL.md", src.display()))?;
+    let mut report = Report::default();
+
+    let blocking: Vec<String> = lint::lint(&skill_md)
+        .into_iter()
+        .filter(|f| f.message != lint::UNRESTRICTED_BASH)
+        .map(|f| format!("SKILL.md:{}: {}", f.line, f.message))
+        .collect();
+    if !blocking.is_empty() {
+        bail!("lint errors:\n  {}", blocking.join("\n  "));
+    }
+    let code = skill::find_code(src)?;
+    if !code.is_empty() {
+        bail!(
+            "scripts are not supported by contract {} yet:\n  {}",
+            crate::CONTRACT_VERSION,
+            code.join("\n  ")
+        );
+    }
+
+    let original = skill::frontmatter(&skill_md)?;
+    if original.get("hardened").is_some() || src.join(skill::HARDENED_YAML).exists() {
+        bail!("skill is already hardened");
+    }
+    let out_skill_md = without_allowed_tools(&original, &skill_md)?;
+    let files = skill::bundled_files(src)?;
+    let mut digests = skill::digests(src)?;
+    digests.insert(
+        skill::SKILL_MD.into(),
+        skill::digest(out_skill_md.as_bytes()),
+    );
+
+    let name = original["name"].as_str().map(str::to_owned);
+    let capabilities = from_allowed_tools(original.get("allowed-tools"), &mut report.warnings);
+    let mut manifest = assemble(
+        &agent::Proposal {
+            capabilities: capabilities.clone(),
+            context: "isolated".into(),
+            asks: false,
+            skills: Vec::new(),
+            notes: Vec::new(),
+        },
+        &digests,
+        opts,
+    );
+    let mut errors = policy::check_manifest(&manifest, name.as_deref());
+
+    if let Some(agent) = opts.agent {
+        let texts: Vec<(String, String)> = files
+            .iter()
+            .filter(|rel| *rel != skill::SKILL_MD)
+            .filter_map(|rel| {
+                fs::read_to_string(src.join(rel))
+                    .ok()
+                    .map(|t| (rel.clone(), t))
+            })
+            .collect();
+        errors = Vec::new();
+        for round in 1..=MAX_AGENT_ROUNDS {
+            let proposal = agent::propose(
+                agent,
+                &agent::Input {
+                    skill_md: &skill_md,
+                    files: &texts,
+                    current: &capabilities,
+                    feedback: &errors,
+                },
+            )?;
+            let candidate = assemble(&proposal, &digests, opts);
+            errors = policy::check_manifest(&candidate, name.as_deref());
+            if errors.is_empty() {
+                manifest = candidate;
+                report
+                    .warnings
+                    .extend(proposal.notes.into_iter().map(|n| format!("{agent}: {n}")));
+                break;
+            }
+            if round == MAX_AGENT_ROUNDS {
+                bail!(
+                    "{agent} did not produce valid capabilities after {round} rounds:\n  {}",
+                    errors.join("\n  ")
+                );
+            }
+        }
+    }
+    if !errors.is_empty() {
+        bail!(
+            "hardened.yaml violates the contract:\n  {}",
+            errors.join("\n  ")
+        );
+    }
+
+    write_out(
+        src,
+        out,
+        &files,
+        &out_skill_md,
+        &yaml_serde::to_string(&manifest)?,
+    )?;
+    let errors = policy::check_dir(out)?;
+    if !errors.is_empty() {
+        bail!(
+            "internal error, output does not verify:\n  {}",
+            errors.join("\n  ")
+        );
+    }
+    Ok(report)
+}
+
+/// Re-pin `files` in the hardened skill's `hardened.yaml` to the files on disk, keeping the rest
+/// of the manifest as written. Returns the changes (`+ added`, `~ changed`, `- removed`).
+pub fn pin(dir: &Path) -> Result<Vec<String>> {
+    let manifest = skill::manifest(dir)?;
+    let digests = skill::digests(dir)?;
+    let pinned = manifest["files"].as_object().cloned().unwrap_or_default();
+    let mut changes: Vec<String> = digests
+        .iter()
+        .filter_map(|(rel, d)| match pinned.get(rel) {
+            None => Some(format!("+ {rel}")),
+            Some(p) if p != d => Some(format!("~ {rel}")),
+            Some(_) => None,
+        })
+        .collect();
+    changes.extend(
+        pinned
+            .keys()
+            .filter(|rel| !digests.contains_key(*rel))
+            .map(|rel| format!("- {rel}")),
+    );
+    if changes.is_empty() {
+        return Ok(changes);
+    }
+    let path = dir.join(skill::HARDENED_YAML);
+    let src = fs::read_to_string(&path)?;
+    let mut block = String::from("files:\n");
+    // SKILL.md first, as harden writes it.
+    let ordered = digests
+        .iter()
+        .filter(|(rel, _)| *rel == skill::SKILL_MD)
+        .chain(digests.iter().filter(|(rel, _)| *rel != skill::SKILL_MD));
+    for (rel, d) in ordered {
+        let key = yaml_serde::to_string(&json!(rel))?;
+        let _ = writeln!(block, "  {}: \"{d}\"", key.trim_end());
+    }
+    let lines: Vec<&str> = src.split_inclusive('\n').collect();
+    let start = lines
+        .iter()
+        .position(|l| l.starts_with("files:"))
+        .context("hardened.yaml has no top-level `files:`")?;
+    let end = lines[start + 1..]
+        .iter()
+        .position(|l| !l.trim().is_empty() && !l.starts_with([' ', '\t', '#']))
+        .map_or(lines.len(), |i| start + 1 + i);
+    let updated = [lines[..start].concat(), block, lines[end..].concat()].concat();
+
+    let mut expected = manifest;
+    expected["files"] = json!(digests);
+    if skill::parse_manifest(&updated)? != expected {
+        bail!(
+            "could not update `files` in place; edit {} by hand",
+            path.display()
+        );
+    }
+    fs::write(&path, updated)?;
+    Ok(changes)
+}
+
+/// SKILL.md stays byte-identical unless `allowed-tools` has to go (hardened skills pre-approve nothing).
+fn without_allowed_tools(frontmatter: &Value, skill_md: &str) -> Result<String> {
+    match frontmatter.as_object() {
+        Some(fm) if fm.contains_key("allowed-tools") => {
+            let mut fm = fm.clone();
+            fm.remove("allowed-tools");
+            skill::render(&Value::Object(fm), skill::split(skill_md)?.1)
+        }
+        _ => Ok(skill_md.to_string()),
+    }
+}
+
+/// The `hardened.yaml` manifest.
+fn assemble(
+    proposal: &agent::Proposal,
+    digests: &std::collections::BTreeMap<String, String>,
+    opts: &Options,
+) -> Value {
+    let mut m = Map::new();
+    m.insert("version".into(), crate::CONTRACT_VERSION.into());
+    if proposal.context != "isolated" {
+        m.insert("context".into(), proposal.context.clone().into());
+    }
+    if proposal.asks && proposal.context == "isolated" {
+        m.insert("asks".into(), true.into());
+    }
+    if let Some(source) = &opts.source {
+        m.insert("source".into(), source.clone());
+    }
+    m.insert(
+        "capabilities".into(),
+        policy::normalize(&proposal.capabilities),
+    );
+    if !proposal.skills.is_empty() {
+        m.insert("skills".into(), json!(proposal.skills));
+    }
+    // SKILL.md first: it is the file reviewers look for.
+    let files: Map<String, Value> = digests
+        .iter()
+        .filter(|(rel, _)| *rel == skill::SKILL_MD)
+        .chain(digests.iter().filter(|(rel, _)| *rel != skill::SKILL_MD))
+        .map(|(rel, d)| (rel.clone(), json!(d)))
+        .collect();
+    m.insert("files".into(), Value::Object(files));
+    let mut by = json!({ "tool": concat!("amboss@", env!("CARGO_PKG_VERSION")) });
+    if let Some(agent) = opts.agent {
+        by["by"] = agent.to_string().into();
+    }
+    m.insert("hardened-by".into(), by);
+    Value::Object(m)
+}
+
+fn write_out(
+    src: &Path,
+    out: &Path,
+    files: &[String],
+    skill_md: &str,
+    manifest: &str,
+) -> Result<()> {
+    if out.exists() && fs::read_dir(out)?.next().is_some() {
+        bail!("{} exists and is not empty", out.display());
+    }
+    for rel in files {
+        let dst = out.join(rel);
+        fs::create_dir_all(dst.parent().expect("file has a parent"))?;
+        fs::copy(src.join(rel), &dst).with_context(|| format!("copying {rel}"))?;
+    }
+    fs::create_dir_all(out)?;
+    fs::write(out.join(skill::SKILL_MD), skill_md)?;
+    fs::write(out.join(skill::HARDENED_YAML), manifest)?;
+    Ok(())
+}
+
+/// Translate Claude Code `allowed-tools` into harness-neutral capabilities.
+fn from_allowed_tools(value: Option<&Value>, warnings: &mut Vec<String>) -> Value {
+    let tokens: Vec<String> = match value {
+        Some(Value::String(s)) => split_tools(s),
+        Some(Value::Array(items)) => items
+            .iter()
+            .filter_map(Value::as_str)
+            .flat_map(split_tools)
+            .collect(),
+        _ => Vec::new(),
+    };
+    let mut caps = json!({
+        "read": [], "write": [], "git": [], "forge": [], "run": [],
+        "commands": [], "network": [], "mcp": []
+    });
+    let mut add = |field: &str, value: String| {
+        caps[field]
+            .as_array_mut()
+            .expect("field is a list")
+            .push(json!(value));
+    };
+    for token in tokens {
+        let (tool, arg) = match token.split_once('(') {
+            Some((t, rest)) => (t, rest.strip_suffix(')').map(str::trim)),
+            None => (token.as_str(), None),
+        };
+        match (tool, arg) {
+            ("Bash", None | Some("*" | "")) => {
+                warnings.push("dropped unrestricted Bash from allowed-tools".into());
+            }
+            ("Bash", Some(cmd)) => {
+                // `git add:*` and `git add *` both mean "git add with any arguments".
+                let pattern = cmd
+                    .strip_suffix(":*")
+                    .or_else(|| cmd.strip_suffix(" *"))
+                    .map_or_else(|| cmd.to_string(), |p| format!("{p} **"));
+                let argv: Vec<String> = pattern.split_whitespace().map(str::to_owned).collect();
+                match command::classify(&argv, "isolated") {
+                    command::Class::Needs(c) => {
+                        for (field, value) in c {
+                            if (field.as_str(), value.as_str()) != ("forge", "read") {
+                                add(&field, value);
+                            }
+                        }
+                    }
+                    command::Class::Plain if valid_pattern(&argv) => add("commands", argv.join(" ")),
+                    command::Class::Plain => warnings.push(format!(
+                        "dropped `Bash({cmd})`: not a command pattern (`*` is one argument, a final `**` the rest)"
+                    )),
+                    command::Class::Never | command::Class::Uncovered => {
+                        warnings.push(format!("dropped `Bash({cmd})`: no capability covers it"));
+                    }
+                }
+            }
+            ("Read" | "Grep" | "Glob" | "LS", arg) => add("read", claude_path(arg, warnings)),
+            ("Edit" | "Write" | "MultiEdit" | "NotebookEdit", arg) => {
+                let path = claude_path(arg, warnings);
+                if path.starts_with("$USER_HOME") {
+                    warnings.push(format!(
+                        "dropped `{token}`: $USER_HOME is read-only; use $SKILL_STATE for the skill's own files"
+                    ));
+                } else {
+                    add("write", path);
+                }
+            }
+            ("WebFetch", Some(arg)) if arg.starts_with("domain:") => {
+                add("network", arg["domain:".len()..].into());
+            }
+            ("WebFetch" | "WebSearch", _) => warnings.push(format!(
+                "dropped unrestricted {tool}; declare the hosts it needs"
+            )),
+            (t, None) if t.starts_with("mcp__") => match t["mcp__".len()..].split_once("__") {
+                Some((server, tool)) => add("mcp", format!("{server}/{tool}")),
+                None => warnings.push(format!(
+                    "dropped `{t}`: name the MCP tools the skill needs, wildcards are not allowed"
+                )),
+            },
+            _ => warnings.push(format!(
+                "allowed-tools entry `{token}` has no harness-neutral equivalent; dropped"
+            )),
+        }
+    }
+    policy::normalize(&caps)
+}
+
+/// Words are literal or `*`; only the last may be `**`.
+fn valid_pattern(argv: &[String]) -> bool {
+    argv.iter().enumerate().all(|(i, w)| {
+        w == "*"
+            || (w == "**" && i + 1 == argv.len())
+            || (i > 0 || !w.contains('/')) && !w.contains('*')
+    })
+}
+
+/// Claude Code path rule → placeholder path. No argument means the whole working directory.
+fn claude_path(arg: Option<&str>, warnings: &mut Vec<String>) -> String {
+    match arg {
+        None | Some("" | "*" | "**") => "$WORK_DIR/**".into(),
+        Some(p) if p.starts_with("~/") => format!("$USER_HOME/{}", &p[2..]),
+        Some(p) if p.starts_with("./") => format!("$WORK_DIR/{}", &p[2..]),
+        Some(p) if p.starts_with('/') => {
+            warnings.push(format!(
+                "absolute path rule `{p}` is not portable; narrowed to $WORK_DIR/**"
+            ));
+            "$WORK_DIR/**".into()
+        }
+        Some(p) => format!("$WORK_DIR/{p}"),
+    }
+}
+
+/// Split an `allowed-tools` string on spaces/commas outside parentheses.
+fn split_tools(s: &str) -> Vec<String> {
+    let (mut out, mut cur, mut depth) = (Vec::new(), String::new(), 0u32);
+    for c in s.chars() {
+        match c {
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            c if depth == 0 && (c.is_whitespace() || c == ',') => {
+                if !cur.is_empty() {
+                    out.push(std::mem::take(&mut cur));
+                }
+                continue;
+            }
+            _ => {}
+        }
+        cur.push(c);
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn splits_tool_lists() {
+        assert_eq!(
+            split_tools("Read, Bash(git add *) mcp__gh__get_issue"),
+            ["Read", "Bash(git add *)", "mcp__gh__get_issue"]
+        );
+    }
+
+    #[test]
+    fn maps_allowed_tools() {
+        let mut warnings = Vec::new();
+        let tools = json!(
+            "Read Edit(./docs/**) Edit(~/.cache/x) Bash Bash(git status) Bash(git commit:*) Bash(git config:*) Bash(npm run:*) Bash(jq *) WebFetch(domain:docs.rs) WebSearch mcp__github__get_issue mcp__slack Task"
+        );
+        let p = from_allowed_tools(Some(&tools), &mut warnings);
+        assert_eq!(
+            p,
+            json!({
+                "read": ["$WORK_DIR/**"],
+                "write": ["$WORK_DIR/docs/**"],
+                "git": ["read", "commit"],
+                "run": ["project-code"],
+                "network": ["docs.rs"],
+                "mcp": ["github/get_issue"]
+            })
+        );
+        assert_eq!(warnings.len(), 6, "{warnings:?}");
+    }
+
+    #[test]
+    fn hardens_instruction_only_skill() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (src, out) = (tmp.path().join("src"), tmp.path().join("out"));
+        fs::create_dir_all(src.join("refs")).unwrap();
+        fs::write(
+            src.join("SKILL.md"),
+            "---\nname: demo\ndescription: Demo skill.\nallowed-tools: Read Bash\n---\n# Demo\n",
+        )
+        .unwrap();
+        fs::write(src.join("refs/a.md"), "ref").unwrap();
+
+        let report = harden(&src, &out, &Options::default()).unwrap();
+        assert_eq!(
+            report.warnings,
+            ["dropped unrestricted Bash from allowed-tools"]
+        );
+        assert!(policy::check_dir(&out).unwrap().is_empty());
+
+        let fm = skill::frontmatter(&fs::read_to_string(out.join("SKILL.md")).unwrap()).unwrap();
+        assert!(fm.get("allowed-tools").is_none());
+        let manifest = skill::manifest(&out).unwrap();
+        assert_eq!(
+            manifest["capabilities"],
+            json!({ "read": ["$WORK_DIR/**"] })
+        );
+        assert_eq!(manifest["files"]["refs/a.md"], skill::digest(b"ref"));
+        assert!(
+            fs::read_to_string(out.join("SKILL.md"))
+                .unwrap()
+                .ends_with("---\n# Demo\n")
+        );
+
+        let again = harden(&src, &out, &Options::default()).unwrap_err();
+        assert!(again.to_string().contains("not empty"));
+    }
+
+    #[test]
+    fn keeps_plain_skill_md_byte_identical() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (src, out) = (tmp.path().join("src"), tmp.path().join("out"));
+        fs::create_dir_all(&src).unwrap();
+        let original = "---\nname: demo\ndescription: 'Quoted: kept as is.'\nmetadata:\n  team: x\n---\n# Demo\n";
+        fs::write(src.join("SKILL.md"), original).unwrap();
+        harden(&src, &out, &Options::default()).unwrap();
+        assert_eq!(fs::read_to_string(out.join("SKILL.md")).unwrap(), original);
+        assert_eq!(
+            skill::manifest(&out).unwrap()["files"]["SKILL.md"],
+            skill::digest(original.as_bytes())
+        );
+        let again = harden(&out, &tmp.path().join("again"), &Options::default()).unwrap_err();
+        assert!(again.to_string().contains("already hardened"));
+    }
+
+    #[test]
+    fn pins_changed_files_and_keeps_the_rest() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (src, out) = (tmp.path().join("src"), tmp.path().join("out"));
+        fs::create_dir_all(&src).unwrap();
+        fs::write(
+            src.join("SKILL.md"),
+            "---\nname: demo\ndescription: d\n---\n",
+        )
+        .unwrap();
+        fs::write(src.join("old.md"), "old").unwrap();
+        harden(&src, &out, &Options::default()).unwrap();
+        let manifest = out.join(skill::HARDENED_YAML);
+        let flow = fs::read_to_string(&manifest).unwrap().replace(
+            "capabilities: {}",
+            "capabilities: { read: [$REPO_ROOT/docs/**] }",
+        );
+        fs::write(&manifest, format!("# reviewed\n{flow}")).unwrap();
+
+        fs::write(
+            out.join("SKILL.md"),
+            "---\nname: demo\ndescription: e\n---\n",
+        )
+        .unwrap();
+        fs::remove_file(out.join("old.md")).unwrap();
+        fs::write(out.join("new.md"), "new").unwrap();
+        assert_eq!(pin(&out).unwrap(), ["~ SKILL.md", "+ new.md", "- old.md"]);
+        assert!(policy::check_dir(&out).unwrap().is_empty());
+        let text = fs::read_to_string(&manifest).unwrap();
+        assert!(text.starts_with("# reviewed\n"));
+        assert!(text.contains("capabilities: { read: [$REPO_ROOT/docs/**] }"));
+        assert!(pin(&out).unwrap().is_empty());
+    }
+
+    #[test]
+    fn refuses_scripts() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("src");
+        fs::create_dir_all(src.join("scripts")).unwrap();
+        fs::write(
+            src.join("SKILL.md"),
+            "---\nname: demo\ndescription: d\n---\n",
+        )
+        .unwrap();
+        fs::write(src.join("scripts/run.sh"), "echo").unwrap();
+        let err = harden(&src, &tmp.path().join("out"), &Options::default()).unwrap_err();
+        assert!(err.to_string().contains("scripts are not supported"));
+    }
+}

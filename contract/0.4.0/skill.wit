@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// Plugin contract between a hardened skill bundle (.wasm) and the host that runs it.
+// The hardened SKILL.md and every bundled file travel as custom sections of the component
+// (`hardened-skill/SKILL.md`, `hardened-skill/files/<path>`); this world covers the code side.
+
+package hardened:skill@0.4.0;
+
+interface skill {
+    /// A tool the skill offers to the agent.
+    record tool {
+        /// Unique within the skill, `[a-z0-9-]+`.
+        name: string,
+        description: string,
+        /// JSON Schema (draft 2020-12) of the tool's input object, serialized as JSON.
+        input-schema: string,
+    }
+
+    variant error {
+        /// Input does not match the tool's schema, or the tool does not exist.
+        invalid-input(string),
+        /// The host refused an operation the tool needed.
+        denied(string),
+        /// The tool ran and failed.
+        failed(string),
+    }
+
+    /// The skill's tools. Instruction-only skills return an empty list.
+    tools: func() -> list<tool>;
+
+    /// Invoke a tool. Input and output are JSON documents.
+    call: func(name: string, input: string) -> result<string, error>;
+}
+
+/// 0.3.0: no imports. A component built against this world has no ambient authority at all.
+/// Filesystem, network and clock imports are added when skills with scripts are supported.
+world skill-component {
+    export skill;
+}

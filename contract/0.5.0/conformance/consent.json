@@ -1,0 +1,350 @@
+{
+  "description": "What the harness does before a run, given the consent record (`before`) and the skill now (`after`): `none` (run), `notify` (tell the user, may run), `ask` (ask again). `instructions` stands for the digests of SKILL.md and other files; `skills` maps listed skills to the manifest digest they resolved to.",
+  "cases": [
+    {
+      "id": "unchanged",
+      "before": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {}
+      },
+      "after": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {}
+      },
+      "expect": "none"
+    },
+    {
+      "id": "narrowed",
+      "before": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {}
+      },
+      "after": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/adr/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {}
+      },
+      "expect": "none"
+    },
+    {
+      "id": "widened-write",
+      "before": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {}
+      },
+      "after": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {}
+      },
+      "expect": "ask"
+    },
+    {
+      "id": "new-capability",
+      "before": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {}
+      },
+      "after": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ],
+          "network": [
+            "docs.rs"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {}
+      },
+      "expect": "ask"
+    },
+    {
+      "id": "context-to-conversation",
+      "before": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {}
+      },
+      "after": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "conversation",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {}
+      },
+      "expect": "ask"
+    },
+    {
+      "id": "asks-turned-on",
+      "before": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {}
+      },
+      "after": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": true,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {}
+      },
+      "expect": "ask"
+    },
+    {
+      "id": "asks-turned-off",
+      "before": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": true,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {}
+      },
+      "after": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {}
+      },
+      "expect": "none"
+    },
+    {
+      "id": "signer-changed",
+      "before": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": "https://github.com/o",
+        "instructions": "v1",
+        "skills": {}
+      },
+      "after": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": "https://github.com/evil",
+        "instructions": "v1",
+        "skills": {}
+      },
+      "expect": "ask"
+    },
+    {
+      "id": "signature-removed",
+      "before": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": "https://github.com/o",
+        "instructions": "v1",
+        "skills": {}
+      },
+      "after": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {}
+      },
+      "expect": "ask"
+    },
+    {
+      "id": "instructions-changed",
+      "before": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {}
+      },
+      "after": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v2",
+        "skills": {}
+      },
+      "expect": "notify"
+    },
+    {
+      "id": "callee-changed",
+      "before": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {
+          "tdd": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      },
+      "after": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {
+          "tdd": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      },
+      "expect": "notify"
+    },
+    {
+      "id": "same-grants-resolve-elsewhere",
+      "before": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {}
+      },
+      "after": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {}
+      },
+      "repo_root_changed": true,
+      "expect": "ask",
+      "note": "grants are compared resolved; a different repository is a different grant"
+    }
+  ]
+}

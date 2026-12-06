@@ -1,0 +1,264 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/werkzeug-dev/hardened-skills/contract/0.2.0/hardened-skill.schema.json",
+  "title": "Hardened SKILL.md frontmatter",
+  "description": "Frontmatter of a hardened Agent Skill. Harness-specific top-level keys (e.g. disable-model-invocation) are kept; `allowed-tools` is forbidden because hardened skills pre-approve nothing.",
+  "type": "object",
+  "required": [
+    "name",
+    "description",
+    "hardened"
+  ],
+  "not": {
+    "required": [
+      "allowed-tools"
+    ]
+  },
+  "properties": {
+    "name": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024
+    },
+    "license": {
+      "type": "string"
+    },
+    "compatibility": {
+      "type": "string",
+      "maxLength": 500
+    },
+    "metadata": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "hardened": {
+      "$ref": "#/$defs/hardened"
+    }
+  },
+  "$defs": {
+    "hardened": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "permissions",
+        "files",
+        "hardened-by"
+      ],
+      "properties": {
+        "version": {
+          "const": "0.2.0",
+          "description": "Contract version this skill conforms to."
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        },
+        "permissions": {
+          "$ref": "#/$defs/permissions"
+        },
+        "skills": {
+          "description": "Other skills this skill invokes. Each runs under its own permissions.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+          }
+        },
+        "files": {
+          "description": "SHA-256 of every bundled file except SKILL.md, keyed by path relative to the skill directory.",
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[^/\\\\]",
+            "not": {
+              "pattern": "(^|/)\\.\\.(/|$)"
+            }
+          },
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$"
+          }
+        },
+        "hardened-by": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "tool",
+            "agent"
+          ],
+          "properties": {
+            "tool": {
+              "type": "string",
+              "description": "e.g. amboss@0.1.0, or manual"
+            },
+            "agent": {
+              "enum": [
+                "claude",
+                "codex",
+                "none"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repo",
+        "path",
+        "version"
+      ],
+      "properties": {
+        "repo": {
+          "type": "string",
+          "format": "uri"
+        },
+        "path": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "license": {
+          "type": "string"
+        }
+      }
+    },
+    "permissions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "files",
+        "shell",
+        "network",
+        "mcp"
+      ],
+      "properties": {
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/file-grant"
+          }
+        },
+        "shell": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/shell-grant"
+          }
+        },
+        "network": {
+          "description": "Hosts the skill may reach (fetch, search, or via shell). Optional :port.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?$"
+          }
+        },
+        "mcp": {
+          "description": "MCP tools as server/tool.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]+/[A-Za-z0-9_*-]+$"
+          }
+        }
+      }
+    },
+    "file-grant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "access",
+        "approval"
+      ],
+      "properties": {
+        "path": {
+          "description": "Must start with $HOME, $DIR, $REPO or $SKILL. Globs * and **. No `..`.",
+          "type": "string",
+          "pattern": "^\\$(HOME|DIR|REPO|SKILL)(/[^/]+)*$",
+          "not": {
+            "pattern": "(^|/)\\.\\.(/|$)"
+          }
+        },
+        "access": {
+          "enum": [
+            "read",
+            "write"
+          ],
+          "description": "write implies read"
+        },
+        "approval": {
+          "enum": [
+            "auto",
+            "ask"
+          ],
+          "description": "auto: allowed without asking. ask: the harness asks the user each time (reason required). Always explicit."
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "if": {
+        "properties": {
+          "approval": {
+            "const": "ask"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "reason"
+        ]
+      }
+    },
+    "shell-grant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "command",
+        "approval"
+      ],
+      "properties": {
+        "command": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Command pattern; * matches any arguments."
+        },
+        "reason": {
+          "type": "string"
+        },
+        "approval": {
+          "enum": [
+            "auto",
+            "ask"
+          ],
+          "description": "auto: allowed without asking. ask: the harness asks the user each time (reason required). Always explicit."
+        }
+      },
+      "if": {
+        "properties": {
+          "approval": {
+            "const": "ask"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "reason"
+        ]
+      }
+    }
+  }
+}

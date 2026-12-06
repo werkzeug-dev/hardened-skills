@@ -1,0 +1,331 @@
+{
+  "description": "Single values by kind (read, write, command, network, mcp, skill) and whether the schema accepts them. To check with the schema, place the value alone in the matching field of a minimal manifest.",
+  "cases": [
+    {
+      "kind": "read",
+      "value": "$REPO_ROOT",
+      "valid": true
+    },
+    {
+      "kind": "read",
+      "value": "$REPO_ROOT/**",
+      "valid": true
+    },
+    {
+      "kind": "read",
+      "value": "$REPO_ROOT/**/GLOSSARY.md",
+      "valid": true
+    },
+    {
+      "kind": "read",
+      "value": "$WORK_DIR/src/*.rs",
+      "valid": true
+    },
+    {
+      "kind": "read",
+      "value": "$SKILL_STATE/cache/**",
+      "valid": true
+    },
+    {
+      "kind": "read",
+      "value": "$TEMP_DIR/handoff-*.md",
+      "valid": true
+    },
+    {
+      "kind": "read",
+      "value": "$USER_HOME/.config/acme/config.toml",
+      "valid": true
+    },
+    {
+      "kind": "read",
+      "value": "/etc/passwd",
+      "valid": false,
+      "why": "no placeholder"
+    },
+    {
+      "kind": "read",
+      "value": "$REPO_ROOT/../x",
+      "valid": false,
+      "why": "dot-dot"
+    },
+    {
+      "kind": "read",
+      "value": "$REPO_ROOT/./x",
+      "valid": false,
+      "why": "dot segment"
+    },
+    {
+      "kind": "read",
+      "value": "$REPO_ROOT//x",
+      "valid": false,
+      "why": "empty segment"
+    },
+    {
+      "kind": "read",
+      "value": "$REPO_ROOT/a\\b",
+      "valid": false,
+      "why": "backslash"
+    },
+    {
+      "kind": "read",
+      "value": "$GIT_DIR/index",
+      "valid": false,
+      "why": "unknown placeholder"
+    },
+    {
+      "kind": "read",
+      "value": "$SKILL_DIR/x",
+      "valid": false,
+      "why": "not listable"
+    },
+    {
+      "kind": "read",
+      "value": "$USER_HOME/*",
+      "valid": false,
+      "why": "first home segment must be literal"
+    },
+    {
+      "kind": "read",
+      "value": "$TEMP_DIR/ab*.md",
+      "valid": false,
+      "why": "prefix shorter than three characters"
+    },
+    {
+      "kind": "read",
+      "value": "$TEMP_DIR",
+      "valid": false,
+      "why": "temp directory itself"
+    },
+    {
+      "kind": "write",
+      "value": "$REPO_ROOT/docs/**",
+      "valid": true
+    },
+    {
+      "kind": "write",
+      "value": "$SKILL_STATE/notes.md",
+      "valid": true
+    },
+    {
+      "kind": "write",
+      "value": "$TEMP_DIR/handoff-*.md",
+      "valid": true
+    },
+    {
+      "kind": "write",
+      "value": "$USER_HOME/.cache/x",
+      "valid": false,
+      "why": "home is read-only"
+    },
+    {
+      "kind": "command",
+      "value": "ls",
+      "valid": true
+    },
+    {
+      "kind": "command",
+      "value": "ls **",
+      "valid": true
+    },
+    {
+      "kind": "command",
+      "value": "mktemp *",
+      "valid": true
+    },
+    {
+      "kind": "command",
+      "value": "wc -l *",
+      "valid": true
+    },
+    {
+      "kind": "command",
+      "value": "rg **",
+      "valid": true
+    },
+    {
+      "kind": "command",
+      "value": "jq -r *",
+      "valid": true
+    },
+    {
+      "kind": "command",
+      "value": "kubectl get pods",
+      "valid": true
+    },
+    {
+      "kind": "command",
+      "value": "python3 -m http.server",
+      "valid": true
+    },
+    {
+      "kind": "command",
+      "value": "/usr/bin/git push",
+      "valid": false,
+      "why": "first word is a path"
+    },
+    {
+      "kind": "command",
+      "value": "ls  -la",
+      "valid": false,
+      "why": "double space"
+    },
+    {
+      "kind": "command",
+      "value": "ls ** -l",
+      "valid": false,
+      "why": "** not last"
+    },
+    {
+      "kind": "command",
+      "value": "cat *.md",
+      "valid": false,
+      "why": "glob inside a word"
+    },
+    {
+      "kind": "command",
+      "value": "* foo",
+      "valid": false,
+      "why": "first word is a wildcard"
+    },
+    {
+      "kind": "command",
+      "value": "",
+      "valid": false,
+      "why": "empty"
+    },
+    {
+      "kind": "network",
+      "value": "docs.rs",
+      "valid": true
+    },
+    {
+      "kind": "network",
+      "value": "api.github.com",
+      "valid": true
+    },
+    {
+      "kind": "network",
+      "value": "example.com:8443",
+      "valid": true
+    },
+    {
+      "kind": "network",
+      "value": "xn--bcher-kva.example",
+      "valid": true
+    },
+    {
+      "kind": "network",
+      "value": "localhost:3000",
+      "valid": true
+    },
+    {
+      "kind": "network",
+      "value": "169.254.169.254",
+      "valid": false,
+      "why": "IP literal"
+    },
+    {
+      "kind": "network",
+      "value": "127.0.0.1:8080",
+      "valid": false,
+      "why": "IP literal"
+    },
+    {
+      "kind": "network",
+      "value": "localhost",
+      "valid": false,
+      "why": "localhost needs a port"
+    },
+    {
+      "kind": "network",
+      "value": "intranet",
+      "valid": false,
+      "why": "single label"
+    },
+    {
+      "kind": "network",
+      "value": "*.example.com",
+      "valid": false,
+      "why": "wildcard"
+    },
+    {
+      "kind": "network",
+      "value": "Example.com",
+      "valid": false,
+      "why": "uppercase"
+    },
+    {
+      "kind": "network",
+      "value": "example.com:",
+      "valid": false,
+      "why": "empty port"
+    },
+    {
+      "kind": "network",
+      "value": "[::1]",
+      "valid": false,
+      "why": "IP literal"
+    },
+    {
+      "kind": "mcp",
+      "value": "github/get_issue",
+      "valid": true
+    },
+    {
+      "kind": "mcp",
+      "value": "my_server/do-thing",
+      "valid": true
+    },
+    {
+      "kind": "mcp",
+      "value": "github/*",
+      "valid": false,
+      "why": "wildcard"
+    },
+    {
+      "kind": "mcp",
+      "value": "github",
+      "valid": false,
+      "why": "no tool"
+    },
+    {
+      "kind": "mcp",
+      "value": "a/b/c",
+      "valid": false,
+      "why": "too many parts"
+    },
+    {
+      "kind": "skill",
+      "value": "tdd",
+      "valid": true
+    },
+    {
+      "kind": "skill",
+      "value": "codebase-design",
+      "valid": true
+    },
+    {
+      "kind": "skill",
+      "value": "tdd@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "valid": true
+    },
+    {
+      "kind": "skill",
+      "value": "TDD",
+      "valid": false,
+      "why": "uppercase"
+    },
+    {
+      "kind": "skill",
+      "value": "tdd@sha256:abc",
+      "valid": false,
+      "why": "short digest"
+    },
+    {
+      "kind": "skill",
+      "value": "tdd@1.3.1",
+      "valid": false,
+      "why": "version pin, not digest"
+    }
+  ]
+}
