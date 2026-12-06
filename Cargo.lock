@@ -36,7 +36,6 @@ name = "amboss"
 version = "0.1.0"
 dependencies = [
  "amboss-core",
- "amboss-run",
  "anyhow",
  "clap",
  "serde_json",

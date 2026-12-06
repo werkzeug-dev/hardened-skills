@@ -5,7 +5,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::fs;
-use std::io::IsTerminal as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -272,7 +271,7 @@ fn git(repo: &Path, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8_lossy(&out.stdout).trim_end().to_string())
 }
 
-/// Human-readable summary. Diffs of kept files are printed separately by [`print_diffs`].
+/// Human-readable summary. Diffs of kept files come separately from [`diffs`].
 #[must_use]
 pub fn summary(review: &Review) -> String {
     let mut s = String::new();
@@ -382,8 +381,10 @@ fn group(changes: &[Change], depth: usize) -> BTreeMap<String, usize> {
 
 /// `git diff` of every kept file the user will want to read (dependencies excluded), and the
 /// full diff of every new commit.
-pub fn print_diffs(review: &Review, ws: &Workspace) {
-    let color = if std::io::stdout().is_terminal() {
+#[must_use]
+pub fn diffs(review: &Review, ws: &Workspace, color: bool) -> String {
+    let mut text_out = String::new();
+    let color = if color {
         "--color=always"
     } else {
         "--color=never"
@@ -394,7 +395,8 @@ pub fn print_diffs(review: &Review, ws: &Workspace) {
             &ws.root,
             &["log", "-p", "--stat", "--no-decorate", color, &range],
         ) {
-            println!("{log}");
+            text_out.push_str(&log);
+            text_out.push('\n');
         }
     }
     let moved = review.applicable().next().is_some();
@@ -430,8 +432,9 @@ pub fn print_diffs(review: &Review, ws: &Workspace) {
         let text = text
             .replace(&strip(&ws.origin.join(&c.rel)), &c.rel)
             .replace(&strip(&ws.root.join(&c.rel)), &c.rel);
-        print!("{text}");
+        text_out.push_str(&text);
     }
+    text_out
 }
 
 /// Apply the review to the user's project: branches first, then files.

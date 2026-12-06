@@ -1,6 +1,6 @@
 [package]
 name = "amboss"
-description = "Harden Agent Skills and run them sandboxed"
+description = "Harden Agent Skills and check them against the hardened skill contract"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,7 +10,6 @@ publish.workspace = true
 
 [dependencies]
 amboss-core.workspace = true
-amboss-run.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 serde_json.workspace = true

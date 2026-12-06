@@ -7,16 +7,26 @@
 use std::collections::BTreeMap;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
 use anyhow::Result;
 
-/// A running proxy. It lives as long as the process; threads end with their connections.
+/// A running proxy. Dropping it stops accepting connections; open ones end on their own.
 #[derive(Debug)]
 pub struct Proxy {
     pub port: u16,
     blocked: Arc<Mutex<BTreeMap<String, usize>>>,
+    stop: Arc<AtomicBool>,
+}
+
+impl Drop for Proxy {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        // Wake the accept loop so it sees the flag.
+        let _ = TcpStream::connect(("127.0.0.1", self.port));
+    }
 }
 
 impl Proxy {
@@ -33,15 +43,24 @@ pub fn start(allowed: Vec<String>) -> Result<Proxy> {
     let port = listener.local_addr()?.port();
     let blocked = Arc::new(Mutex::new(BTreeMap::new()));
     let (allowed, log) = (Arc::new(allowed), blocked.clone());
+    let stop = Arc::new(AtomicBool::new(false));
+    let stopped = stop.clone();
     thread::spawn(move || {
         for client in listener.incoming().flatten() {
+            if stopped.load(Ordering::SeqCst) {
+                return;
+            }
             let (allowed, log) = (allowed.clone(), log.clone());
             thread::spawn(move || {
                 let _ = handle(client, &allowed, &log);
             });
         }
     });
-    Ok(Proxy { port, blocked })
+    Ok(Proxy {
+        port,
+        blocked,
+        stop,
+    })
 }
 
 fn handle(

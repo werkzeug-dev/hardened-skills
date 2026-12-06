@@ -2,8 +2,9 @@
 //! The user's MCP servers, reached from outside the sandbox (README "MCP tools").
 //!
 //! Servers often hold credentials, and a run never holds outward-capable credentials, so they do
-//! not start inside the sandbox. The gate offers the granted tools to the agent and forwards each
-//! call to the broker, which talks to the server configured in Claude Code over stdio.
+//! not start inside the sandbox. The caller says which servers the user has (for example from the
+//! approved toolbox); the tools server in the sandbox offers the granted tools and forwards each
+//! call to the broker, which talks to the real server over stdio.
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
@@ -13,34 +14,23 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 
-/// A server as configured in Claude Code (user or local scope).
-#[derive(Debug, Clone, PartialEq)]
+/// A stdio MCP server of the user's.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Server {
-    pub config: Value,
+    pub command: String,
+    pub args: Vec<String>,
+    /// Set on top of the caller's environment (credentials, configuration).
+    pub env: BTreeMap<String, String>,
 }
 
 impl Server {
-    /// What consent binds to: the command and its arguments, or the URL.
+    /// What consent binds to: the command and its arguments.
     #[must_use]
     pub fn identity(&self) -> String {
-        let c = &self.config;
-        if let Some(url) = c["url"].as_str() {
-            return url.to_string();
-        }
-        let mut parts = vec![c["command"].as_str().unwrap_or("").to_string()];
-        parts.extend(
-            c["args"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|a| a.as_str().map(str::to_owned)),
-        );
-        parts.join(" ")
-    }
-
-    fn is_stdio(&self) -> bool {
-        self.config["command"].is_string()
-            && matches!(self.config["type"].as_str(), None | Some("stdio"))
+        std::iter::once(self.command.as_str())
+            .chain(self.args.iter().map(String::as_str))
+            .collect::<Vec<_>>()
+            .join(" ")
     }
 }
 
@@ -58,53 +48,6 @@ pub fn granted_servers(caps: &Value) -> Vec<String> {
     out
 }
 
-/// Look up the granted servers in Claude Code's configuration (`~/.claude.json`): the project's
-/// local scope first, then user scope. Project `.mcp.json` files are not used: they come with the
-/// repository.
-pub fn resolve(caps: &Value, home: &Path, project: &Path) -> Result<BTreeMap<String, Server>> {
-    let names = granted_servers(caps);
-    if names.is_empty() {
-        return Ok(BTreeMap::new());
-    }
-    let file = home.join(".claude.json");
-    let config: Value = std::fs::read_to_string(&file)
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or(Value::Null);
-    lookup(&config, &names, project)
-}
-
-fn lookup(config: &Value, names: &[String], project: &Path) -> Result<BTreeMap<String, Server>> {
-    let local = &config["projects"][project.to_string_lossy().as_ref()]["mcpServers"];
-    let mut out = BTreeMap::new();
-    for name in names {
-        if name == "amboss" {
-            bail!("an MCP server named `amboss` collides with amboss's own tools; rename it");
-        }
-        let Some(found) = [local, &config["mcpServers"]]
-            .into_iter()
-            .find_map(|scope| scope.get(name.as_str()).filter(|v| v.is_object()))
-        else {
-            bail!(
-                "the skill uses the MCP server `{name}`, which is not configured in Claude Code. Add \
-it with `claude mcp add --scope user {name} -- <command>` (or --scope local for this project)."
-            );
-        };
-        let server = Server {
-            config: found.clone(),
-        };
-        if !server.is_stdio() {
-            bail!(
-                "the MCP server `{name}` is reached over HTTP ({}); amboss run supports stdio servers \
-only for now",
-                server.identity()
-            );
-        }
-        out.insert(name.clone(), server);
-    }
-    Ok(out)
-}
-
 /// A running stdio server.
 #[derive(Debug)]
 pub struct Client {
@@ -118,24 +61,13 @@ impl Client {
     /// Start the server in `cwd` with the user's environment plus its configured `env`, and
     /// complete the MCP handshake.
     pub fn start(server: &Server, cwd: &Path) -> Result<Self> {
-        let c = &server.config;
-        let mut cmd = Command::new(c["command"].as_str().context("no command")?);
-        cmd.args(
-            c["args"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str),
-        )
-        .current_dir(cwd)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-        for (k, v) in c["env"].as_object().into_iter().flatten() {
-            if let Some(v) = v.as_str() {
-                cmd.env(k, v);
-            }
-        }
+        let mut cmd = Command::new(&server.command);
+        cmd.args(&server.args)
+            .envs(&server.env)
+            .current_dir(cwd)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
         let mut child = cmd
             .spawn()
             .with_context(|| format!("starting {}", server.identity()))?;
@@ -239,22 +171,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn looks_up_local_then_user_scope() {
-        let config = json!({
-            "mcpServers": {
-                "github": { "type": "stdio", "command": "gh-mcp", "args": ["serve"] },
-                "web": { "type": "http", "url": "https://mcp.example.com" }
-            },
-            "projects": { "/p": { "mcpServers": { "github": { "command": "local-gh" } } } }
-        });
-        let names = |n: &[&str]| n.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
-        let found = lookup(&config, &names(&["github"]), Path::new("/p")).unwrap();
-        assert_eq!(found["github"].identity(), "local-gh");
-        let found = lookup(&config, &names(&["github"]), Path::new("/q")).unwrap();
-        assert_eq!(found["github"].identity(), "gh-mcp serve");
-        assert!(lookup(&config, &names(&["web"]), Path::new("/p")).is_err());
-        assert!(lookup(&config, &names(&["nope"]), Path::new("/p")).is_err());
-        assert!(lookup(&config, &names(&["amboss"]), Path::new("/p")).is_err());
+    fn identity_is_the_command_line() {
+        let server = Server {
+            command: "gh-mcp".into(),
+            args: vec!["serve".into(), "--read-only".into()],
+            env: BTreeMap::from([("TOKEN".into(), "x".into())]),
+        };
+        assert_eq!(server.identity(), "gh-mcp serve --read-only");
     }
 
     #[test]

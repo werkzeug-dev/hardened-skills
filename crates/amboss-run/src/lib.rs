@@ -1,59 +1,108 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! `amboss run`: run a hardened skill in a sandboxed agent and review its changes as one patch.
-//! The isolated profile of contract 0.5.0, as far as this harness provides it.
+//! `amboss-run`: run a hardened skill's agent in a sandbox and review its changes as one patch.
+//! The isolated profile of contract 0.5.0, as far as this runtime provides it.
 //!
-//! 1. Verify the skill, show its grants, get consent (recorded per skill and project).
-//! 2. Clone the project copy-on-write and remove what the skill may not read.
-//! 3. Run `claude -p` under Seatbelt: reads confined to the system, the toolchain and the grants;
-//!    writes only in the run; network only through the egress proxy; every tool use checked by the
-//!    permission gate. Outward actions and the user's MCP servers run outside the sandbox through
-//!    the broker, which confirms them with the user.
-//! 4. Compare the clone with the project; keep what the capabilities explain, drop the rest.
-//! 5. Show one patch, apply it on approval.
+//! Harness-free: the caller (a harness integration) starts the agent and tells amboss what the
+//! agent needs; amboss names no harness.
 //!
-//! ponytail: macOS (Seatbelt) and Claude Code only; Linux (bubblewrap) and codex come next.
+//! 1. [`Prepared::new`] verifies the skill, resolves its grants and clones the project
+//!    copy-on-write without what the skill may not read. Show [`Prepared::summary`], check
+//!    [`Prepared::consent`], record it with [`Prepared::agree`].
+//! 2. [`Prepared::start`] wraps the caller's [`Launch`] in Seatbelt behind the egress proxy and
+//!    starts the broker. The caller registers [`Running::servers`] as the agent's MCP servers,
+//!    routes its tool hook to [`gate::check`], and runs [`Running::launch`].
+//! 3. [`Running::finish`] compares the clone with the project; [`Finished::apply`] on approval.
+//!
+//! ponytail: macOS (Seatbelt) only; Linux (bubblewrap) comes next.
 
 pub mod gate;
 pub mod mcp;
 pub mod proxy;
 pub mod review;
 pub mod sandbox;
+pub mod tools;
 pub mod workspace;
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::io::{BufRead, BufReader, IsTerminal, Write};
-use std::os::unix::net::UnixListener;
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
+use std::sync::Arc;
+use std::thread::JoinHandle;
 
 use amboss_core::{consent, policy, skill};
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 
-use sandbox::AgentState;
+pub use sandbox::AgentAccess;
 use workspace::{Grants, Roots, Workspace};
 
+/// A program to start: what the caller hands over and gets back wrapped. `env` is the complete
+/// environment: start the program with exactly these variables.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Launch {
+    pub program: PathBuf,
+    pub args: Vec<String>,
+    pub cwd: PathBuf,
+    pub env: Vec<(String, String)>,
+}
+
+/// The agent the caller starts, described without naming it.
+#[derive(Debug, Clone)]
+pub struct Agent {
+    /// The agent's binary; it and its directory become readable.
+    pub program: PathBuf,
+    /// Hosts the agent itself needs (its model API, its sign-in).
+    pub hosts: Vec<String>,
+    pub access: AgentAccess,
+    /// The agent uses the user's own agent state or login rather than a folder and credential of
+    /// its own; the run is then not isolated (I3/I5).
+    pub shares_user_state: bool,
+}
+
+/// What the caller decides for a run.
+#[derive(Debug, Clone)]
+pub struct Options {
+    /// The directory the user works in; `$WORK_DIR`, and its repository is `$REPO_ROOT`.
+    pub project: PathBuf,
+    /// Where consent records and `$SKILL_STATE` folders live.
+    pub state_root: PathBuf,
+    /// The program that serves [`tools::serve`] and its leading arguments. amboss appends the
+    /// gate configuration's path and, for a stand-in, `--mcp <server>`.
+    pub tools: (PathBuf, Vec<String>),
+    /// The user's MCP servers by name; every server the skill uses must be here.
+    pub servers: BTreeMap<String, mcp::Server>,
+    /// Someone can answer the skill's questions (`asks: true`) during the run.
+    pub interactive: bool,
+    /// Let a skill that asks run without anyone to answer, on assumptions it states.
+    pub assume: bool,
+    /// Extra paths the sandbox may read for unusual tool setups; forbidden targets stay hidden.
+    pub allow_read: Vec<PathBuf>,
+    /// Read-only forge tokens for the agent's environment (for example `GH_TOKEN`); never the
+    /// user's own login.
+    pub forge_tokens: Vec<(String, String)>,
+}
+
+/// The user's answer to a confirmation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Apply {
-    /// Ask on the terminal (no terminal: keep the run for later).
-    Ask,
+pub enum Answer {
     Yes,
+    /// Yes, and the same for the rest of the run.
+    Always,
     No,
 }
 
-#[derive(Debug)]
-pub struct Options {
-    pub task: String,
-    pub apply: Apply,
-    /// Keep the run directory (clone, logs, sandbox profile) afterwards.
-    pub keep: bool,
-    /// Let a skill with `asks: true` run without anyone to answer, on stated assumptions.
-    pub assume: bool,
+/// How the broker reaches the user while the agent runs. Called from the broker's thread.
+pub trait Ui: Send + Sync {
+    /// Ask the user to allow what `question` describes; `always` offers [`Answer::Always`].
+    /// `None` when nobody can answer.
+    fn confirm(&self, question: &str, always: bool) -> Option<Answer>;
+    /// Put the skill's question to the user; `None` when nobody can answer.
+    fn ask(&self, question: &str) -> Option<String>;
 }
 
-/// Hosts every run needs: the agent's own API.
-const AGENT_HOSTS: &[&str] = &["api.anthropic.com"];
 const GITHUB_HOSTS: &[&str] = &[
     "github.com",
     "api.github.com",
@@ -76,8 +125,484 @@ const REGISTRY_HOSTS: &[(&str, &[&str])] = &[
     ("requirements.txt", &["pypi.org", "files.pythonhosted.org"]),
     ("go.mod", &["proxy.golang.org", "sum.golang.org"]),
 ];
-/// Environment variables that authenticate the agent without the keychain.
-const AGENT_TOKENS: &[&str] = &["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"];
+
+/// A run that is set up but not started: the private copy exists, consent is the caller's.
+#[derive(Debug)]
+pub struct Prepared {
+    skill: Skill,
+    roots: Roots,
+    grants: Grants,
+    servers: BTreeMap<String, mcp::Server>,
+    helpers: Helpers,
+    network: Vec<String>,
+    unmet: Vec<String>,
+    record: Value,
+    consent_file: PathBuf,
+    agent: Agent,
+    opts: Options,
+    run_dir: PathBuf,
+    ws: Workspace,
+    tmp: tempfile::TempDir,
+}
+
+impl Prepared {
+    /// Verify the hardened skill in `skill_dir` and set up its private copy of the project.
+    pub fn new(skill_dir: &Path, agent: Agent, opts: Options) -> Result<Self> {
+        if !cfg!(target_os = "macos") {
+            bail!("amboss runs skills on macOS for now (Seatbelt); Linux (bubblewrap) is planned");
+        }
+        let skill = Skill::load(skill_dir)?;
+        let name = &skill.name;
+        if policy::context(&skill.manifest) == "conversation" {
+            bail!(
+                "{name} works in the user's conversation (context: conversation), which an isolated \
+run does not have; run it in the agent's own session instead"
+            );
+        }
+        if policy::asks(&skill.manifest) && !opts.interactive && !opts.assume {
+            bail!(
+                "{name} asks the user questions while it works, and nobody can answer during this \
+run; run it interactively, or let it proceed on assumptions it states"
+            );
+        }
+        let mut roots = Roots::detect(&opts.project)?;
+        roots.skill_state = opts
+            .state_root
+            .join("skills")
+            .join(short_id(name, &skill.identity));
+        let grants = Grants::resolve(skill.caps(), &roots)?;
+        let mut servers = BTreeMap::new();
+        for server in mcp::granted_servers(skill.caps()) {
+            if server == "amboss" {
+                bail!("{name} uses an MCP server named `amboss`, which is amboss's own");
+            }
+            let Some(config) = opts.servers.get(&server) else {
+                bail!("{name} uses the MCP server `{server}`, which is not available for this run");
+            };
+            servers.insert(server, config.clone());
+        }
+
+        let tmp = tempfile::Builder::new().prefix("amboss-run-").tempdir()?;
+        let run_dir = tmp.path().canonicalize()?;
+        for dir in ["tmp", "agent-tmp", "cache"] {
+            std::fs::create_dir_all(run_dir.join(dir))?;
+        }
+        copy_dir(&skill.dir, &run_dir.join("skill"))?;
+        let helpers = provide_skills(&skill, &run_dir.join("skills"))?;
+        let ws = workspace::prepare(&roots, &grants, &run_dir.join("ws"))?;
+        workspace::stage_temp(&roots, &grants, &run_dir.join("tmp"))?;
+
+        let network = allowed_hosts(&grants, &roots, &agent.hosts);
+        let unmet = unmet(&agent, &ws, &grants);
+        let record = json!({
+            "capabilities": skill.caps(),
+            "context": policy::context(&skill.manifest),
+            "asks": policy::asks(&skill.manifest),
+            "signer": null,
+            "instructions": skill::digest(skill.manifest["files"].to_string().as_bytes()),
+            "skills": helpers.digests,
+            "roots": roots.project(),
+            "enforcement": if unmet.is_empty() { "isolated" } else { "not isolated" },
+            "mcp": servers.iter().map(|(n, s)| (n.clone(), s.identity())).collect::<BTreeMap<_, _>>(),
+        });
+        let consent_file = opts.state_root.join("consent").join(format!(
+            "{}.json",
+            short_id(
+                name,
+                &format!("{}\n{}", skill.identity, roots.project().display())
+            )
+        ));
+        Ok(Self {
+            skill,
+            roots,
+            grants,
+            servers,
+            helpers,
+            network,
+            unmet,
+            record,
+            consent_file,
+            agent,
+            opts,
+            run_dir,
+            ws,
+            tmp,
+        })
+    }
+
+    /// The skill's name.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.skill.name
+    }
+
+    /// Identity, risk, grants with resolved paths, what is confirmed, and the enforcement level:
+    /// what the user sees before agreeing.
+    #[must_use]
+    pub fn summary(&self) -> String {
+        let level = if self.unmet.is_empty() {
+            "isolated"
+        } else {
+            "not isolated"
+        };
+        let mut text = describe(
+            &self.skill,
+            &self.roots,
+            &self.network,
+            &self.helpers,
+            &self.servers,
+            (level, &self.unmet),
+            !self.opts.forge_tokens.is_empty(),
+        );
+        let _ = write!(
+            text,
+            "\n  copy     {} files the skill may not read are hidden",
+            self.ws.hidden
+        );
+        text
+    }
+
+    /// What consent this run needs, compared with what the user agreed to before in this project
+    /// (README "Consent"). A first run asks.
+    #[must_use]
+    pub fn consent(&self) -> consent::Change {
+        let before: Option<Value> = std::fs::read_to_string(&self.consent_file)
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok());
+        match before {
+            Some(before) => consent::change(&before, &self.record),
+            None => {
+                consent::Change::Ask(vec!["first run of this skill in this project".to_string()])
+            }
+        }
+    }
+
+    /// Record that the user agreed to this run's grants.
+    pub fn agree(&self) -> Result<()> {
+        std::fs::create_dir_all(self.consent_file.parent().expect("consent dir"))?;
+        std::fs::write(&self.consent_file, self.record.to_string())?;
+        Ok(())
+    }
+
+    /// The agent's instructions: the task, the run's rules and the skill.
+    #[must_use]
+    pub fn instructions(&self, task: &str) -> String {
+        prompt(
+            &self.skill.name,
+            task,
+            &self.skill.body,
+            &self.run_dir.join("skill"),
+            &self.helpers,
+            (self.can_ask(), self.assumed()),
+        )
+    }
+
+    fn can_ask(&self) -> bool {
+        policy::asks(&self.skill.manifest) && self.opts.interactive && !self.opts.assume
+    }
+
+    fn assumed(&self) -> bool {
+        policy::asks(&self.skill.manifest) && !self.can_ask()
+    }
+
+    /// Start the run: the egress proxy, the broker (which reaches the user through `ui`), and
+    /// `launch` wrapped in the sandbox. `launch.cwd` is replaced by the private copy's working
+    /// directory. Fails unless the user agreed ([`Self::agree`]) to these grants.
+    #[allow(clippy::too_many_lines)] // one linear sequence; splitting it hides the order
+    pub fn start(mut self, launch: Launch, ui: Arc<dyn Ui>) -> Result<Running> {
+        let assumed = self.assumed();
+        if let consent::Change::Ask(why) = self.consent() {
+            bail!(
+                "{} needs the user's consent first ({})",
+                self.skill.name,
+                why.join("; ")
+            );
+        }
+        if self.grants.state_read {
+            std::fs::create_dir_all(&self.roots.skill_state)?;
+            self.roots.skill_state = self.roots.skill_state.canonicalize()?;
+        }
+        let proxy = proxy::start(
+            self.network
+                .iter()
+                .filter(|h| !h.starts_with("localhost:"))
+                .cloned()
+                .collect(),
+        )?;
+        let run_dir = self.run_dir.clone();
+        let gate_file = run_dir.join("gate.json");
+        let cfg = gate::Config {
+            caps: self.skill.caps().clone(),
+            context: policy::context(&self.skill.manifest).to_string(),
+            workspace: self.ws.root.clone(),
+            network: self.network.clone(),
+            log: run_dir.join("gate.log"),
+            broker: run_dir.join("broker.sock"),
+            asks: self.can_ask(),
+        };
+        std::fs::write(&gate_file, cfg.to_json().to_string())?;
+
+        let (tools_program, tools_args) = &self.opts.tools;
+        let tools_program = tools_program
+            .canonicalize()
+            .with_context(|| format!("the tools server {}", tools_program.display()))?;
+        let server = |extra: &[&str]| {
+            let mut args = tools_args.clone();
+            args.push(gate_file.to_string_lossy().into_owned());
+            args.extend(extra.iter().map(|s| (*s).to_string()));
+            Launch {
+                program: tools_program.clone(),
+                args,
+                cwd: self.ws.cwd.clone(),
+                env: Vec::new(),
+            }
+        };
+        let mut servers = vec![("amboss".to_string(), server(&[]))];
+        for name in self.servers.keys() {
+            servers.push((name.clone(), server(&["--mcp", name])));
+        }
+
+        let mut read = home_access(
+            &self.grants,
+            &self.roots,
+            &[&self.agent.program, &tools_program],
+            &self.opts.allow_read,
+        );
+        let mut write = Vec::new();
+        if self.grants.state_read {
+            read.push(self.roots.skill_state.clone());
+        }
+        if self.grants.state_write {
+            write.push(self.roots.skill_state.clone());
+        }
+        let profile = sandbox::profile(&sandbox::Spec {
+            home: self.roots.home.clone(),
+            workspace: self.ws.root.clone(),
+            run_dir: run_dir.clone(),
+            read,
+            write,
+            agent: self.agent.access.clone(),
+            fixed: vec![gate_file.clone()],
+            proxy_port: proxy.port,
+            localhost: self
+                .network
+                .iter()
+                .filter_map(|h| h.strip_prefix("localhost:")?.parse().ok())
+                .collect(),
+        });
+        let profile_file = run_dir.join("sandbox.sb");
+        std::fs::write(&profile_file, &profile)?;
+
+        // The caller's variables over the basics; the run's own (proxy, temp, git, gate) last.
+        let mut env = base_env();
+        env.extend(launch.env);
+        env.extend(run_env(
+            &run_dir,
+            &self.grants,
+            &self.roots,
+            proxy.port,
+            &self.opts.forge_tokens,
+        )?);
+        let env = last_wins(env);
+        let mut args = vec![
+            "-f".to_string(),
+            profile_file.to_string_lossy().into_owned(),
+            launch.program.to_string_lossy().into_owned(),
+        ];
+        args.extend(launch.args);
+        let wrapped = Launch {
+            program: PathBuf::from("/usr/bin/sandbox-exec"),
+            args,
+            cwd: self.ws.cwd.clone(),
+            env,
+        };
+
+        let listener = UnixListener::bind(&cfg.broker)?;
+        let shared = Arc::new(Shared {
+            name: self.skill.name.clone(),
+            cfg,
+            ws: self.ws,
+            grants: self.grants,
+        });
+        let mcp = Mcp {
+            servers: self.servers,
+            clients: BTreeMap::new(),
+            read_only: Vec::new(),
+            cwd: self.roots.project().to_path_buf(),
+        };
+        let broker_shared = shared.clone();
+        let handle = std::thread::spawn(move || broker(&listener, &broker_shared, mcp, &*ui));
+        Ok(Running {
+            launch: wrapped,
+            servers,
+            shared,
+            handle,
+            proxy,
+            roots: self.roots,
+            assumed,
+            run_dir,
+            tmp: self.tmp,
+        })
+    }
+}
+
+/// What the broker thread and the run share.
+#[derive(Debug)]
+struct Shared {
+    name: String,
+    cfg: gate::Config,
+    ws: Workspace,
+    grants: Grants,
+}
+
+/// A started run. The caller runs [`Self::launch`] and then calls [`Self::finish`].
+#[derive(Debug)]
+pub struct Running {
+    /// The agent's launch, wrapped in the sandbox, in the private copy.
+    pub launch: Launch,
+    /// MCP servers to register with the agent, by name: `amboss` (outward actions, questions)
+    /// and a stand-in for each of the user's servers the skill uses, under that server's name.
+    pub servers: Vec<(String, Launch)>,
+    shared: Arc<Shared>,
+    handle: JoinHandle<()>,
+    proxy: proxy::Proxy,
+    roots: Roots,
+    assumed: bool,
+    run_dir: PathBuf,
+    tmp: tempfile::TempDir,
+}
+
+impl Running {
+    /// The agent is done: stop the broker and the proxy, and compare the private copy with the
+    /// project.
+    pub fn finish(self) -> Result<Finished> {
+        // Wake the broker so it sees the run is over.
+        if let Ok(mut s) = UnixStream::connect(&self.shared.cfg.broker) {
+            let _ = writeln!(s, "{}", json!({ "kind": "stop" }));
+        }
+        let _ = self.handle.join();
+        let decisions = std::fs::read_to_string(self.run_dir.join("gate.log")).unwrap_or_default();
+        let activity = activity(&self.proxy.blocked(), &decisions);
+        drop(self.proxy);
+        let Shared { ws, grants, .. } =
+            Arc::try_unwrap(self.shared).expect("the broker has stopped");
+        let changes = workspace::diff(&ws)?;
+        let mut review = review::build(&ws, &grants, changes)?;
+        review.temp = workspace::temp_changes(&self.roots, &grants, &self.run_dir.join("tmp"))?;
+        review.assumed = self.assumed;
+        Ok(Finished {
+            review,
+            activity,
+            ws,
+            grants,
+            roots: self.roots,
+            run_dir: self.run_dir,
+            tmp: self.tmp,
+        })
+    }
+}
+
+/// A finished run: one patch to review.
+#[derive(Debug)]
+pub struct Finished {
+    review: review::Review,
+    activity: String,
+    ws: Workspace,
+    grants: Grants,
+    roots: Roots,
+    run_dir: PathBuf,
+    tmp: tempfile::TempDir,
+}
+
+impl Finished {
+    /// Nothing to apply.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.review.is_empty()
+    }
+
+    /// Blocked hosts, denied actions, then what changed and what was dropped.
+    #[must_use]
+    pub fn summary(&self) -> String {
+        format!("{}{}", self.activity, review::summary(&self.review))
+    }
+
+    /// New commits and the diffs of the files that would be applied.
+    #[must_use]
+    pub fn diffs(&self, color: bool) -> String {
+        review::diffs(&self.review, &self.ws, color)
+    }
+
+    /// Apply the patch to the user's project.
+    pub fn apply(&self) -> Result<()> {
+        review::apply(
+            &self.review,
+            &self.ws,
+            &self.grants,
+            (&self.run_dir.join("tmp"), &self.roots.temp),
+        )
+    }
+
+    /// Keep the run directory (private copy, logs, sandbox profile) instead of deleting it.
+    #[must_use]
+    pub fn keep(self) -> PathBuf {
+        self.tmp.keep()
+    }
+}
+
+/// Later entries replace earlier ones with the same name.
+fn last_wins(env: Vec<(String, String)>) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for (k, v) in env {
+        out.retain(|(key, _)| *key != k);
+        out.push((k, v));
+    }
+    out
+}
+
+/// The broker: outside the sandbox, answers the tools server's requests. Outward actions and MCP
+/// calls are checked again here against the grants (the run can write files the tools server
+/// reads), confirmed with the user and run with the user's credentials; questions go to the user.
+fn broker(listener: &UnixListener, shared: &Shared, mut mcp: Mcp, ui: &dyn Ui) {
+    for stream in listener.incoming() {
+        let Ok(mut stream) = stream else { continue };
+        let mut line = String::new();
+        if BufReader::new(&stream).read_line(&mut line).is_err() {
+            continue;
+        }
+        let request: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
+        let (ok, output) = match request["kind"].as_str() {
+            Some("stop") => return,
+            Some("ask") if shared.cfg.asks => {
+                match ui.ask(request["question"].as_str().unwrap_or("")) {
+                    Some(answer) => (true, answer),
+                    None => (
+                        false,
+                        "nobody can answer; state your assumption instead".into(),
+                    ),
+                }
+            }
+            Some("outward") => {
+                let argv: Vec<String> = request["argv"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|a| a.as_str().map(str::to_owned))
+                    .collect();
+                outward(shared, ui, &argv)
+            }
+            Some("mcp-list") => mcp.list(&shared.cfg, request["server"].as_str().unwrap_or("")),
+            Some("mcp-call") => mcp.call(
+                (shared, ui),
+                request["server"].as_str().unwrap_or(""),
+                request["tool"].as_str().unwrap_or(""),
+                &request["arguments"],
+            ),
+            _ => (false, "unknown request".into()),
+        };
+        let _ = writeln!(stream, "{}", json!({ "ok": ok, "output": output }));
+    }
+}
 
 /// Everything about the skill being run.
 #[derive(Debug)]
@@ -125,225 +650,6 @@ impl Skill {
     }
 }
 
-/// Run `skill_dir` (a hardened skill) on `task` in the current directory.
-#[allow(clippy::too_many_lines)] // one linear sequence; splitting it hides the order
-pub fn run(skill_dir: &Path, opts: &Options) -> Result<()> {
-    if !cfg!(target_os = "macos") {
-        bail!("amboss run needs macOS for now (Seatbelt); Linux support via bubblewrap is planned");
-    }
-    let skill = Skill::load(skill_dir)?;
-    let name = skill.name.clone();
-    if policy::context(&skill.manifest) == "conversation" {
-        bail!(
-            "{name} works in your conversation (context: conversation), which an isolated run does \
-not have. Use it from your agent harness instead; `amboss run` is for isolated skills."
-        );
-    }
-    let tty = std::io::stdin().is_terminal();
-    let asks = policy::asks(&skill.manifest);
-    if asks && !tty && !opts.assume {
-        bail!(
-            "{name} asks you questions while it works, and there is no terminal to answer on. Run it \
-in a terminal, or pass --assume to let it proceed on assumptions it states."
-        );
-    }
-    let can_ask = asks && tty && !opts.assume;
-
-    let claude = which("claude").context(
-        "`claude` (Claude Code) is not on PATH; amboss run uses it as the skill's agent",
-    )?;
-    let state_root = state_root()?;
-    let mut roots = Roots::detect()?;
-    roots.skill_state = state_root
-        .join("skills")
-        .join(short_id(&skill.name, &skill.identity));
-    let grants = Grants::resolve(skill.caps(), &roots)?;
-    let servers = mcp::resolve(skill.caps(), &roots.home, roots.project())?;
-    let agent_state = if AGENT_TOKENS.iter().any(|k| std::env::var_os(k).is_some()) {
-        "private"
-    } else {
-        "shared"
-    };
-
-    let tmp = tempfile::Builder::new().prefix("amboss-run-").tempdir()?;
-    let run_dir = tmp.path().canonicalize()?;
-    for dir in ["tmp", "agent-tmp", "cache", "agent"] {
-        std::fs::create_dir_all(run_dir.join(dir))?;
-    }
-    let skill_copy = run_dir.join("skill");
-    copy_dir(&skill.dir, &skill_copy)?;
-    let helpers = provide_skills(&skill, &run_dir.join("skills"))?;
-    let ws = workspace::prepare(&roots, &grants, &run_dir.join("ws"))?;
-    workspace::stage_temp(&roots, &grants, &run_dir.join("tmp"))?;
-
-    let network = allowed_hosts(&grants, &roots);
-    let unmet = unmet(agent_state, &ws, &grants);
-    let enforcement = if unmet.is_empty() {
-        "isolated"
-    } else {
-        "not isolated"
-    };
-    eprintln!(
-        "{}",
-        describe(
-            &skill,
-            &roots,
-            &network,
-            &helpers,
-            &servers,
-            (enforcement, &unmet)
-        )
-    );
-    let record = json!({
-        "capabilities": skill.caps(),
-        "context": policy::context(&skill.manifest),
-        "asks": asks,
-        "signer": null,
-        "instructions": skill::digest(skill.manifest["files"].to_string().as_bytes()),
-        "skills": helpers.digests,
-        "roots": roots.project(),
-        "enforcement": enforcement,
-        "mcp": servers.iter().map(|(n, s)| (n.clone(), s.identity())).collect::<BTreeMap<_, _>>(),
-    });
-    let consent_file = state_root.join("consent").join(format!(
-        "{}.json",
-        short_id(
-            &name,
-            &format!("{}\n{}", skill.identity, roots.project().display())
-        )
-    ));
-    get_consent(&name, &consent_file, &record, tty, opts.apply == Apply::Yes)?;
-
-    if grants.state_read {
-        std::fs::create_dir_all(&roots.skill_state)?;
-        roots.skill_state = roots.skill_state.canonicalize()?;
-    }
-    let proxy = proxy::start(
-        network
-            .iter()
-            .filter(|h| !h.starts_with("localhost:"))
-            .cloned()
-            .collect(),
-    )?;
-    let gate_cfg = gate::Config {
-        caps: skill.caps().clone(),
-        context: policy::context(&skill.manifest).to_string(),
-        workspace: ws.root.clone(),
-        network: network.clone(),
-        mcp_read_only: Vec::new(),
-        log: run_dir.join("gate.log"),
-        broker: run_dir.join("broker.sock"),
-        asks: can_ask,
-    };
-    let exe = write_gate(&run_dir, &gate_cfg, servers.keys())?;
-    let agent = if agent_state == "private" {
-        AgentState::Private(run_dir.join("agent"))
-    } else {
-        AgentState::Shared
-    };
-    let mut read = home_access(&grants, &roots, &[&exe, &claude]);
-    let mut write = Vec::new();
-    if grants.state_read {
-        read.push(roots.skill_state.clone());
-    }
-    if grants.state_write {
-        write.push(roots.skill_state.clone());
-    }
-    let profile = sandbox::profile(&sandbox::Spec {
-        home: roots.home.clone(),
-        workspace: ws.root.clone(),
-        run_dir: run_dir.clone(),
-        read,
-        write,
-        agent: agent.clone(),
-        proxy_port: proxy.port,
-        localhost: network
-            .iter()
-            .filter_map(|h| h.strip_prefix("localhost:")?.parse().ok())
-            .collect(),
-    });
-    std::fs::write(run_dir.join("sandbox.sb"), &profile)?;
-    let env = agent_env(&run_dir, &grants, &roots, &agent, proxy.port)?;
-
-    eprintln!(
-        "amboss: running {name} on a private copy ({} files hidden)",
-        ws.hidden
-    );
-    let listener = UnixListener::bind(&gate_cfg.broker)?;
-    let prompt = prompt(
-        &name,
-        &opts.task,
-        &skill.body,
-        &skill_copy,
-        &helpers,
-        (can_ask, asks && opts.assume),
-    );
-    let (ok, denied) = std::thread::scope(|scope| -> Result<(bool, bool)> {
-        let mcp = Mcp {
-            servers,
-            clients: BTreeMap::new(),
-            read_only: Vec::new(),
-            cwd: roots.project().to_path_buf(),
-        };
-        scope.spawn(|| broker(&listener, &name, &gate_cfg, &ws, &grants, mcp));
-        let result = run_agent(&claude, &run_dir, &ws, &prompt, &env);
-        // Wake the broker so it sees the run is over.
-        if let Ok(mut s) = std::os::unix::net::UnixStream::connect(&gate_cfg.broker) {
-            let _ = writeln!(s, "{}", json!({ "kind": "stop" }));
-        }
-        result
-    })?;
-
-    let decisions = std::fs::read_to_string(run_dir.join("gate.log")).unwrap_or_default();
-    report_activity(&proxy.blocked(), &decisions);
-
-    let changes = workspace::diff(&ws)?;
-    let mut review = review::build(&ws, &grants, changes)?;
-    review.temp = workspace::temp_changes(&roots, &grants, &run_dir.join("tmp"))?;
-    review.assumed = asks && opts.assume;
-    if !review.is_empty() {
-        review::print_diffs(&review, &ws);
-    }
-    eprintln!("\n{}", review::summary(&review));
-    if !ok {
-        eprintln!("amboss: the agent did not finish cleanly; review carefully.");
-    }
-    if denied {
-        eprintln!(
-            "amboss: the sandbox blocked a file access (\"Operation not permitted\"). If a tool on your \
-machine needs a directory outside the project (a shim, toolchain or its config), allow it with \
-AMBOSS_ALLOW_READ=<path>[:<path>…]."
-        );
-    }
-
-    let apply = !review.is_empty()
-        && match opts.apply {
-            Apply::Yes => true,
-            Apply::No => false,
-            Apply::Ask => ask(&format!("Apply to {}?", ws.origin.display())),
-        };
-    if apply {
-        review::apply(&review, &ws, &grants, (&run_dir.join("tmp"), &roots.temp))?;
-        eprintln!("amboss: applied.");
-    }
-    if opts.keep || (!apply && !review.is_empty()) {
-        let kept = tmp.keep();
-        eprintln!("amboss: run kept at {}", kept.display());
-    }
-    Ok(())
-}
-
-/// `$XDG_STATE_HOME/amboss` or `~/.local/state/amboss`: consent records and skill state.
-fn state_root() -> Result<PathBuf> {
-    let base = match std::env::var_os("XDG_STATE_HOME") {
-        Some(dir) if !dir.is_empty() => PathBuf::from(dir),
-        _ => {
-            PathBuf::from(std::env::var_os("HOME").context("HOME is not set")?).join(".local/state")
-        }
-    };
-    Ok(base.join("amboss"))
-}
-
 /// `<name>-<first 12 hex digits of sha256(key)>`.
 fn short_id(name: &str, key: &str) -> String {
     let digest = skill::digest(key.as_bytes());
@@ -360,42 +666,13 @@ fn short_id(name: &str, key: &str) -> String {
     format!("{safe}-{}", &digest["sha256:".len().."sha256:".len() + 12])
 }
 
-/// Ask for consent when the record says so (README "Consent"), and record it.
-fn get_consent(name: &str, file: &Path, record: &Value, tty: bool, yes: bool) -> Result<()> {
-    let before: Option<Value> = std::fs::read_to_string(file)
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok());
-    let reasons = match before.as_ref().map(|b| consent::change(b, record)) {
-        Some(consent::Change::None) => return Ok(()),
-        Some(consent::Change::Notify(what)) => {
-            eprintln!("amboss: since you last agreed, {}.", what.join("; "));
-            std::fs::write(file, record.to_string())?;
-            return Ok(());
-        }
-        Some(consent::Change::Ask(what)) => what,
-        None => vec!["first run of this skill in this project".to_string()],
-    };
-    eprintln!("amboss: consent needed ({}).", reasons.join("; "));
-    if yes {
-        eprintln!("amboss: agreed with --yes.");
-    } else if !tty {
-        bail!("run {name} once in a terminal to agree to its grants, or pass --yes");
-    } else if !ask(&format!("Run {name} with these grants?")) {
-        bail!("not run");
-    }
-    std::fs::create_dir_all(file.parent().expect("consent dir"))?;
-    std::fs::write(file, record.to_string())?;
-    Ok(())
-}
-
 /// Requirements of the isolated profile this run does not meet, in words.
-fn unmet(agent_state: &str, ws: &Workspace, grants: &Grants) -> Vec<String> {
+fn unmet(agent: &Agent, ws: &Workspace, grants: &Grants) -> Vec<String> {
     let mut out = Vec::new();
-    if agent_state == "shared" {
+    if agent.shares_user_state {
         out.push(
-            "I3/I5: the agent uses your ~/.claude state and keychain login, so the run can change \
-agent configuration and reach keychain items (set CLAUDE_CODE_OAUTH_TOKEN from `claude \
-setup-token` to isolate it)"
+            "I3/I5: the agent uses the user's own agent state or login, so the run can change \
+agent configuration and reach the login"
                 .to_string(),
         );
     }
@@ -425,52 +702,27 @@ fn history_has_hidden(ws: &Workspace, grants: &Grants) -> bool {
         .any(|p| policy::forbidden(p, false) || !grants.sees(p))
 }
 
-/// Write the permission gate's config and the MCP config that starts it; returns the amboss binary.
-/// Each MCP server the skill uses gets a gate standing in for it under its own name.
-fn write_gate<'a>(
-    run_dir: &Path,
-    cfg: &gate::Config,
-    servers: impl Iterator<Item = &'a String>,
-) -> Result<PathBuf> {
-    let config = run_dir.join("gate.json");
-    std::fs::write(&config, cfg.to_json().to_string())?;
-    let exe = std::env::current_exe()?.canonicalize()?;
-    let mut entries = serde_json::Map::new();
-    entries.insert(
-        "amboss".into(),
-        json!({ "type": "stdio", "command": exe, "args": ["gate", config] }),
-    );
-    for name in servers {
-        entries.insert(
-            name.clone(),
-            json!({ "type": "stdio", "command": exe, "args": ["gate", config, "--mcp", name] }),
-        );
-    }
-    std::fs::write(
-        run_dir.join("mcp.json"),
-        json!({ "mcpServers": entries }).to_string(),
-    )?;
-    Ok(exe)
+/// The basics every program expects, from the caller's own environment.
+fn base_env() -> Vec<(String, String)> {
+    [
+        "PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "TERM",
+    ]
+    .iter()
+    .filter_map(|k| Some(((*k).to_string(), std::env::var(k).ok()?)))
+    .collect()
 }
 
-/// The agent's environment: proxy, private temp and caches, private git and forge config,
-/// scoped forge tokens, and the agent's own login.
-fn agent_env(
+/// What the run sets over the agent's environment: proxy, private temp and caches, private git
+/// and forge config, scoped forge tokens, the gate's configuration.
+fn run_env(
     run_dir: &Path,
     grants: &Grants,
     roots: &Roots,
-    agent: &AgentState,
     port: u16,
+    forge_tokens: &[(String, String)],
 ) -> Result<Vec<(String, String)>> {
     let mut env: Vec<(String, String)> = Vec::new();
     let mut set = |k: &str, v: &Path| env.push((k.to_string(), v.to_string_lossy().into_owned()));
-    for key in [
-        "PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "TERM",
-    ] {
-        if let Some(v) = std::env::var_os(key) {
-            set(key, Path::new(&v));
-        }
-    }
     let proxy = PathBuf::from(format!("http://127.0.0.1:{port}"));
     for key in [
         "HTTPS_PROXY",
@@ -486,18 +738,8 @@ fn agent_env(
     set("NO_PROXY", local);
     set("no_proxy", local);
     set("TMPDIR", &run_dir.join("tmp"));
-    // The agent's own scratch, apart from the skill's temp directory.
-    set("CLAUDE_CODE_TMPDIR", &run_dir.join("agent-tmp"));
     // zsh writes heredocs to $TMPPREFIX (default /tmp/zsh), not $TMPDIR.
     set("TMPPREFIX", &run_dir.join("agent-tmp/zsh"));
-    if let AgentState::Private(dir) = agent {
-        set("CLAUDE_CONFIG_DIR", dir);
-        for key in AGENT_TOKENS {
-            if let Some(v) = std::env::var_os(key) {
-                set(key, Path::new(&v));
-            }
-        }
-    }
     // Caches the run fills stay in the run: shared caches are code other builds run later.
     let cache = run_dir.join("cache");
     for (key, dir) in [
@@ -534,17 +776,9 @@ fn agent_env(
     set("GIT_TERMINAL_PROMPT", Path::new("0"));
     set("GH_CONFIG_DIR", &run_dir.join("gh"));
     set("GH_PROMPT_DISABLED", Path::new("1"));
-    // Scoped, read-only forge tokens the user created for amboss; never their own login.
-    for (ours, theirs) in [
-        ("AMBOSS_GH_TOKEN", "GH_TOKEN"),
-        ("AMBOSS_GITLAB_TOKEN", "GITLAB_TOKEN"),
-    ] {
-        if let Some(v) = std::env::var_os(ours) {
-            set(theirs, Path::new(&v));
-        }
-    }
-    set("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", Path::new("1"));
-    set("DISABLE_AUTOUPDATER", Path::new("1"));
+    set(gate::GATE_ENV, &run_dir.join("gate.json"));
+    // Scoped, read-only forge tokens the caller provides; never the user's own login.
+    env.extend(forge_tokens.iter().cloned());
     Ok(env)
 }
 
@@ -568,122 +802,22 @@ fn cargo_home(run_dir: &Path, roots: &Roots, grants: &Grants) -> Result<PathBuf>
     Ok(ours)
 }
 
-fn run_agent(
-    claude: &Path,
-    run_dir: &Path,
-    ws: &Workspace,
-    prompt: &str,
-    env: &[(String, String)],
-) -> Result<(bool, bool)> {
-    let mut cmd = Command::new("/usr/bin/sandbox-exec");
-    cmd.arg("-f")
-        .arg(run_dir.join("sandbox.sb"))
-        .arg(claude)
-        .args(["-p", "--output-format", "stream-json", "--verbose"])
-        .args([
-            "--setting-sources",
-            "",
-            "--strict-mcp-config",
-            "--no-session-persistence",
-        ])
-        .arg("--mcp-config")
-        .arg(run_dir.join("mcp.json"))
-        .args([
-            "--permission-prompt-tool",
-            &format!("mcp__amboss__{}", gate::TOOL),
-        ])
-        .args(["--allowedTools", "Read", "Glob", "Grep", "LS", "TodoWrite"])
-        .current_dir(&ws.cwd)
-        .env_clear()
-        .envs(env.iter().map(|(k, v)| (k, v)))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped());
-    let mut child = cmd.spawn().context("starting the sandboxed agent")?;
-    {
-        let mut stdin = child.stdin.take().expect("piped");
-        stdin.write_all(prompt.as_bytes())?;
-    }
-    let stdout = child.stdout.take().expect("piped");
-    let mut blocked = false;
-    for line in BufReader::new(stdout).lines() {
-        blocked |= print_event(&line?);
-    }
-    Ok((child.wait()?.success(), blocked))
-}
-
-/// The broker: outside the sandbox, answers the gate's requests. Outward actions are checked
-/// again here against the grants (the run can write the gate's config file), confirmed on the
-/// terminal and run with the user's credentials; questions are put to the user.
-fn broker(
-    listener: &UnixListener,
-    name: &str,
-    cfg: &gate::Config,
-    ws: &Workspace,
-    grants: &Grants,
-    mut mcp: Mcp,
-) {
-    for stream in listener.incoming() {
-        let Ok(mut stream) = stream else { continue };
-        let mut line = String::new();
-        if BufReader::new(&stream).read_line(&mut line).is_err() {
-            continue;
-        }
-        let request: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
-        let (ok, output) = match request["kind"].as_str() {
-            Some("stop") => return,
-            Some("ask") if cfg.asks => {
-                let question = request["question"].as_str().unwrap_or("");
-                match prompt_tty(&format!(
-                    "\n\x1b[1mamboss: {name} asks:\x1b[0m\n  {}\n> ",
-                    question.replace('\n', "\n  ")
-                )) {
-                    Some(answer) => (true, answer),
-                    None => (
-                        false,
-                        "nobody can answer; state your assumption instead".into(),
-                    ),
-                }
-            }
-            Some("outward") => {
-                let argv: Vec<String> = request["argv"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|a| a.as_str().map(str::to_owned))
-                    .collect();
-                outward(name, cfg, ws, grants, &argv)
-            }
-            Some("mcp-list") => mcp.list(cfg, request["server"].as_str().unwrap_or("")),
-            Some("mcp-call") => mcp.call(
-                name,
-                cfg,
-                request["server"].as_str().unwrap_or(""),
-                request["tool"].as_str().unwrap_or(""),
-                &request["arguments"],
-            ),
-            _ => (false, "unknown request".into()),
-        };
-        let _ = writeln!(stream, "{}", json!({ "ok": ok, "output": output }));
-    }
-}
-
-fn outward(
-    name: &str,
-    cfg: &gate::Config,
-    ws: &Workspace,
-    grants: &Grants,
-    argv: &[String],
-) -> (bool, String) {
+fn outward(shared: &Shared, ui: &dyn Ui, argv: &[String]) -> (bool, String) {
+    let Shared {
+        name,
+        cfg,
+        ws,
+        grants,
+    } = shared;
     if !matches!(gate::decide_argv(cfg, argv), gate::Decision::Confirm(_)) {
         return (false, "not an outward action this skill may take".into());
     }
     let shown = argv.join(" ");
-    let question = format!(
-        "\n\x1b[1mamboss: {name} wants to run this outside the sandbox, with your credentials:\x1b[0m\n  {shown}\nAllow? [y/N] "
-    );
-    match prompt_tty(&question).as_deref().map(str::trim) {
-        Some("y" | "Y" | "yes") => {}
-        Some(_) => return (false, "the user declined this outward action".into()),
+    let question =
+        format!("{name} wants to run this outside the sandbox, with your credentials:\n{shown}");
+    match ui.confirm(&question, false) {
+        Some(Answer::Yes | Answer::Always) => {}
+        Some(Answer::No) => return (false, "the user declined this outward action".into()),
         None => {
             return (
                 false,
@@ -710,7 +844,7 @@ struct Mcp {
     clients: BTreeMap<String, mcp::Client>,
     /// `server/tool`s the user let run without confirming, for this run.
     read_only: Vec<String>,
-    /// Where servers start: the project itself, as they would from Claude Code.
+    /// Where servers start: the project itself, as they would from the agent.
     cwd: PathBuf,
 }
 
@@ -751,12 +885,12 @@ impl Mcp {
     /// confirmed unless the user marked the tool read-only for this run, then run.
     fn call(
         &mut self,
-        name: &str,
-        cfg: &gate::Config,
+        (shared, ui): (&Shared, &dyn Ui),
         server: &str,
         tool: &str,
         arguments: &Value,
     ) -> (bool, String) {
+        let (name, cfg) = (&shared.name, &shared.cfg);
         let full = format!("{server}/{tool}");
         if !granted_mcp(cfg, &full) {
             return (
@@ -767,14 +901,15 @@ impl Mcp {
         if !self.read_only.contains(&full) {
             let shown = serde_json::to_string_pretty(arguments).unwrap_or_default();
             let question = format!(
-                "\n\x1b[1mamboss: {name} wants to call the MCP tool {full} outside the sandbox, \
-with these arguments:\x1b[0m\n  {}\nAllow? [y/N, a = always for {full} in this run] ",
-                shown.replace('\n', "\n  ")
+                "{name} wants to call the MCP tool {full} outside the sandbox, with these \
+arguments:\n{shown}"
             );
-            match prompt_tty(&question).as_deref().map(str::trim) {
-                Some("y" | "Y" | "yes") => {}
-                Some("a" | "A") => self.read_only.push(full.clone()),
-                Some(_) => return (false, format!("the user declined the call to {full}")),
+            match ui.confirm(&question, true) {
+                Some(Answer::Yes) => {}
+                Some(Answer::Always) => self.read_only.push(full.clone()),
+                Some(Answer::No) => {
+                    return (false, format!("the user declined the call to {full}"));
+                }
                 None => {
                     return (
                         false,
@@ -796,71 +931,12 @@ fn granted_mcp(cfg: &gate::Config, full: &str) -> bool {
         .is_some_and(|v| v.iter().any(|t| t == full))
 }
 
-/// Print `question` on the terminal and read one line.
-fn prompt_tty(question: &str) -> Option<String> {
-    let mut tty = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open("/dev/tty")
-        .ok()?;
-    write!(tty, "{question}").ok()?;
-    let mut line = String::new();
-    BufReader::new(tty).read_line(&mut line).ok()?;
-    Some(line.trim_end().to_string())
-}
-
-/// Print one stream-json event; returns whether a tool hit a sandbox denial.
-fn print_event(line: &str) -> bool {
-    let Ok(v) = serde_json::from_str::<Value>(line) else {
-        return false;
-    };
-    match v["type"].as_str() {
-        Some("user") => {
-            return v["message"]["content"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter(|b| b["type"] == "tool_result")
-                .any(|b| b["content"].to_string().contains("Operation not permitted"));
-        }
-        Some("assistant") => {
-            for block in v["message"]["content"].as_array().into_iter().flatten() {
-                match block["type"].as_str() {
-                    Some("text") => println!("{}", block["text"].as_str().unwrap_or("").trim()),
-                    Some("tool_use") => {
-                        let input = &block["input"];
-                        let what = input["command"]
-                            .as_str()
-                            .or_else(|| input["file_path"].as_str())
-                            .or_else(|| input["pattern"].as_str())
-                            .or_else(|| input["url"].as_str())
-                            .or_else(|| input["question"].as_str())
-                            .unwrap_or("");
-                        let first = what.lines().next().unwrap_or("");
-                        eprintln!(
-                            "  \u{2192} {} {first}",
-                            block["name"].as_str().unwrap_or("?")
-                        );
-                    }
-                    _ => {}
-                }
-            }
-        }
-        Some("result") if v["is_error"] == true => {
-            eprintln!(
-                "amboss: agent error: {}",
-                v["result"].as_str().unwrap_or("")
-            );
-        }
-        _ => {}
-    }
-    false
-}
-
-fn report_activity(blocked: &BTreeMap<String, usize>, decisions: &str) {
+/// Blocked hosts and every decision that was not an allow, one per line.
+fn activity(blocked: &BTreeMap<String, usize>, decisions: &str) -> String {
+    let mut out = String::new();
     if !blocked.is_empty() {
         let list: Vec<String> = blocked.iter().map(|(h, n)| format!("{h} ({n})")).collect();
-        eprintln!("\nBlocked network: {}", list.join(", "));
+        let _ = writeln!(out, "Blocked network: {}", list.join(", "));
     }
     for line in decisions.lines() {
         let Ok(v) = serde_json::from_str::<Value>(line) else {
@@ -871,12 +947,14 @@ fn report_activity(blocked: &BTreeMap<String, usize>, decisions: &str) {
             let msg = v["message"].as_str().unwrap_or("");
             let msg = msg.lines().next().unwrap_or("");
             let sep = if msg.is_empty() { "" } else { " — " };
-            eprintln!(
+            let _ = writeln!(
+                out,
                 "{outcome}: {}{sep}{msg}",
                 v["summary"].as_str().unwrap_or("")
             );
         }
     }
+    out
 }
 
 fn prompt(
@@ -888,6 +966,7 @@ fn prompt(
     (can_ask, assumed): (bool, bool),
 ) -> String {
     let dir = skill_dir.to_string_lossy();
+    // Skills name their own folder with the variable of the agent they were written for.
     let body = body
         .replace("${CLAUDE_SKILL_DIR}", &dir)
         .replace("$SKILL_DIR", &dir);
@@ -911,8 +990,8 @@ run them in their own session.",
     }
     let questions = if can_ask {
         format!(
-            "- Where the instructions say to ask or confirm, ask the user with the mcp__amboss__{} \
-tool and wait for the answer. Keep questions short and few.\n",
+            "- Where the instructions say to ask or confirm, ask the user with the `{}` tool of the \
+`amboss` MCP server and wait for the answer. Keep questions short and few.\n",
             gate::ASK
         )
     } else if assumed {
@@ -934,8 +1013,8 @@ may write are dropped.\n\
 - The skill's own files are in {dir}. Read them when the instructions refer to them.\n\
 - Network access is limited to the hosts the skill declares.\n\
 - Outward actions (git push, forge writes such as comments, labels or pull requests) do not work \
-with Bash here. Run each one alone with the mcp__amboss__{outward} tool; the user confirms it and \
-it runs with their credentials.\n\
+with the shell here. Run each one alone with the `{outward}` tool of the `amboss` MCP server; the \
+user confirms it and it runs with their credentials.\n\
 {questions}\
 - If a tool use is denied, the message says why; adapt instead of retrying the same thing.\n\
 {others}\n<skill name=\"{name}\">\n{body}\n</skill>\n",
@@ -1031,40 +1110,6 @@ fn version_key(path: &Path) -> Vec<u64> {
         .collect()
 }
 
-/// Where `amboss run <name>` looks for skills, most specific first.
-fn skill_dirs() -> Vec<PathBuf> {
-    let mut dirs = Vec::new();
-    if let Ok(roots) = Roots::detect() {
-        dirs.push(roots.project().join(".claude/skills"));
-        dirs.push(roots.home.join(".claude/skills"));
-    }
-    if let Some(extra) = std::env::var_os("AMBOSS_SKILLS") {
-        dirs.extend(std::env::split_paths(&extra));
-    }
-    dirs
-}
-
-/// Resolve the `skill` argument: an existing path, or a skill name looked up in the project's
-/// `.claude/skills`, `~/.claude/skills` and the directories in `AMBOSS_SKILLS`.
-pub fn locate(skill: &Path) -> Result<PathBuf> {
-    if skill.exists() {
-        return Ok(skill.to_path_buf());
-    }
-    let name = skill.to_string_lossy();
-    let dirs = skill_dirs();
-    if skill.components().count() == 1
-        && let Some(found) = dirs.iter().find_map(|d| lookup(d, &name))
-    {
-        return Ok(found);
-    }
-    let searched: Vec<String> = dirs.iter().map(|d| format!("  {}", d.display())).collect();
-    bail!(
-        "no skill `{name}`: not a path, and not found in\n{}\nPass a skill directory, or add a \
-skills directory to AMBOSS_SKILLS.",
-        searched.join("\n")
-    )
-}
-
 /// Identity, risk, grants with resolved paths, what is confirmed, and the enforcement level.
 #[allow(clippy::too_many_lines)] // one linear sequence; splitting it hides the order
 fn describe(
@@ -1074,6 +1119,7 @@ fn describe(
     helpers: &Helpers,
     servers: &BTreeMap<String, mcp::Server>,
     (level, unmet): (&str, &[String]),
+    forge_token: bool,
 ) -> String {
     let caps = skill.caps();
     let list = |field: &str| -> Vec<String> {
@@ -1143,13 +1189,10 @@ fn describe(
         network.join(", ")
     ));
     let forge_reads = list("forge").iter().any(|v| v.ends_with(":read"));
-    if forge_reads
-        && std::env::var_os("AMBOSS_GH_TOKEN").is_none()
-        && std::env::var_os("AMBOSS_GITLAB_TOKEN").is_none()
-    {
+    if forge_reads && !forge_token {
         lines.push(
-            "  note     forge reads have no credential: set AMBOSS_GH_TOKEN (or AMBOSS_GITLAB_TOKEN) \
-to a read-only token for this repository"
+            "  note     forge reads have no credential: provide a read-only token for this \
+repository"
                 .into(),
         );
     }
@@ -1198,8 +1241,8 @@ to a read-only token for this repository"
 }
 
 /// Hosts the skill may reach: `host` (port 443), `host:port` or `localhost:port`.
-fn allowed_hosts(grants: &Grants, roots: &Roots) -> Vec<String> {
-    let mut hosts: Vec<String> = AGENT_HOSTS.iter().map(|s| (*s).to_string()).collect();
+fn allowed_hosts(grants: &Grants, roots: &Roots, agent_hosts: &[String]) -> Vec<String> {
+    let mut hosts: Vec<String> = agent_hosts.to_vec();
     hosts.extend(
         grants.caps["network"]
             .as_array()
@@ -1260,16 +1303,21 @@ fn remote_host(repo: &Path) -> Option<String> {
     (!host.is_empty()).then(|| host.to_lowercase())
 }
 
-/// Paths outside the system the agent and its tools may read: the agent's binary, tools on `PATH`
-/// with their install and config directories, toolchains for skills that run code, the user's
-/// `AMBOSS_ALLOW_READ`, and `$USER_HOME` grants. Forbidden targets inside stay hidden (the
-/// sandbox denies them after these allows).
-fn home_access(grants: &Grants, roots: &Roots, binaries: &[&Path]) -> Vec<PathBuf> {
+/// Paths outside the system the agent and its tools may read: the agent's and the tools
+/// server's binaries, tools on `PATH` with their install and config directories, toolchains for
+/// skills that run code, the caller's extra paths, and `$USER_HOME` grants. Forbidden targets
+/// inside stay hidden (the sandbox denies them after these allows).
+fn home_access(
+    grants: &Grants,
+    roots: &Roots,
+    binaries: &[&Path],
+    extra: &[PathBuf],
+) -> Vec<PathBuf> {
     let home = &roots.home;
     let code = grants.has("run", "project-code") || grants.has("run", "install");
     let mut read: Vec<PathBuf> = Vec::new();
     // The agent and the gate, wherever they are installed. Versioned installs
-    // (e.g. ~/.local/share/claude/versions/x) need their directory.
+    // (e.g. ~/.local/share/<agent>/versions/x) need their directory.
     for bin in binaries {
         read.push((*bin).to_path_buf());
         if let Some(parent) = bin.parent() {
@@ -1292,8 +1340,8 @@ fn home_access(grants: &Grants, roots: &Roots, binaries: &[&Path]) -> Vec<PathBu
         }
         read.push(dir);
     }
-    // The user's own additions for unusual setups; never part of a skill.
-    read.extend(allow_read_env(home));
+    // The caller's additions for unusual setups; never part of a skill.
+    read.extend(extra.iter().filter(|p| *p != home).cloned());
     if code {
         let rel = |list: &[&str]| -> Vec<PathBuf> { list.iter().map(|p| home.join(p)).collect() };
         read.extend(rel(&[
@@ -1326,36 +1374,6 @@ fn home_access(grants: &Grants, roots: &Roots, binaries: &[&Path]) -> Vec<PathBu
     read
 }
 
-/// `AMBOSS_ALLOW_READ`: extra paths the sandbox may read (`:`-separated, `~/` allowed).
-/// Forbidden targets stay hidden.
-fn allow_read_env(home: &Path) -> Vec<PathBuf> {
-    let Some(value) = std::env::var_os("AMBOSS_ALLOW_READ") else {
-        return Vec::new();
-    };
-    std::env::split_paths(&value)
-        .map(|p| match p.strip_prefix("~") {
-            Ok(rest) => home.join(rest),
-            Err(_) => p,
-        })
-        .filter(|p| {
-            let forbidden = p
-                .strip_prefix(home)
-                .is_ok_and(|r| policy::forbidden(&r.to_string_lossy(), true));
-            if forbidden || p == home {
-                eprintln!("amboss: ignoring AMBOSS_ALLOW_READ entry {}", p.display());
-            }
-            !forbidden && p != home
-        })
-        .collect()
-}
-
-fn which(name: &str) -> Option<PathBuf> {
-    std::env::split_paths(&std::env::var_os("PATH")?)
-        .map(|dir| dir.join(name))
-        .find(|p| p.is_file())
-        .and_then(|p| p.canonicalize().ok())
-}
-
 fn copy_dir(src: &Path, dst: &Path) -> Result<()> {
     let ok = Command::new("cp")
         .args(["-c", "-R", "-p"])
@@ -1367,15 +1385,6 @@ fn copy_dir(src: &Path, dst: &Path) -> Result<()> {
         bail!("could not copy {}", src.display());
     }
     Ok(())
-}
-
-fn ask(question: &str) -> bool {
-    if !std::io::stdin().is_terminal() {
-        return false;
-    }
-    eprint!("{question} [y/N] ");
-    let mut line = String::new();
-    std::io::stdin().read_line(&mut line).is_ok() && matches!(line.trim(), "y" | "Y" | "yes")
 }
 
 #[cfg(test)]
@@ -1401,8 +1410,8 @@ mod tests {
         assert!(p.contains("Not available here: grilling (needs the user's conversation)."));
         assert!(p.contains("Task: fix it"));
         assert!(p.contains("Read /run/skill/ref.md"));
-        assert!(p.contains("mcp__amboss__ask"));
-        assert!(p.contains("mcp__amboss__outward"));
+        assert!(p.contains("the `ask` tool of the `amboss` MCP server"));
+        assert!(p.contains("the `outward` tool of the `amboss` MCP server"));
         assert!(p.contains("<skill name=\"demo\">"));
     }
 

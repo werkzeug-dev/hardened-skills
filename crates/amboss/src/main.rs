@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! `amboss`: harden Agent Skills, check them against the contract, and run them sandboxed.
+//! `amboss`: harden Agent Skills and check them against the contract. Running them is the
+//! `amboss-run` library's job, driven by a harness integration.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -58,41 +59,6 @@ enum Command {
     Pin {
         /// Hardened skill directory.
         skill: PathBuf,
-    },
-    /// Run a hardened skill on a task in a sandbox, then review its changes as one patch.
-    ///
-    /// The skill works on a private copy of the project that holds only what it may read. Writes
-    /// stay in that copy, network goes only to declared hosts, and outward actions (push, posting
-    /// to the forge) run outside the sandbox after you confirm them. macOS only for now.
-    Run {
-        /// Hardened skill: a directory, or a name found in the project's `.claude/skills`,
-        /// `~/.claude/skills` or `AMBOSS_SKILLS`.
-        skill: PathBuf,
-        /// What the skill should do.
-        #[arg(required = true, trailing_var_arg = true)]
-        task: Vec<String>,
-        /// Answer yes for you: agree to the skill's grants and apply its changes. Outward
-        /// actions are still confirmed one by one.
-        #[arg(long, short, conflicts_with = "no_apply")]
-        yes: bool,
-        /// Never apply; keep the run for inspection.
-        #[arg(long)]
-        no_apply: bool,
-        /// Keep the run directory (copy, logs, sandbox profile) afterwards.
-        #[arg(long)]
-        keep: bool,
-        /// Let a skill that asks questions run without anyone to answer; it states its
-        /// assumptions instead.
-        #[arg(long)]
-        assume: bool,
-    },
-    /// Permission gate used by `run` (an MCP server on stdio).
-    #[command(hide = true)]
-    Gate {
-        config: PathBuf,
-        /// Stand in for this MCP server of the user's.
-        #[arg(long)]
-        mcp: Option<String>,
     },
 }
 
@@ -161,34 +127,6 @@ fn run(command: Command) -> Result<bool> {
                 eprintln!("warning: {w}");
             }
             println!("hardened {} -> {}", skill.display(), out.display());
-            Ok(true)
-        }
-        Command::Run {
-            skill,
-            task,
-            yes,
-            no_apply,
-            keep,
-            assume,
-        } => {
-            let apply = match (yes, no_apply) {
-                (true, _) => amboss_run::Apply::Yes,
-                (_, true) => amboss_run::Apply::No,
-                _ => amboss_run::Apply::Ask,
-            };
-            amboss_run::run(
-                &amboss_run::locate(&skill)?,
-                &amboss_run::Options {
-                    task: task.join(" "),
-                    apply,
-                    keep,
-                    assume,
-                },
-            )?;
-            Ok(true)
-        }
-        Command::Gate { config, mcp } => {
-            amboss_run::gate::serve(&config, mcp.as_deref())?;
             Ok(true)
         }
         Command::Pin { skill } => {

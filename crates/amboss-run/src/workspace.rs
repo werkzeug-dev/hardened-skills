@@ -44,9 +44,10 @@ pub struct Roots {
 }
 
 impl Roots {
-    pub fn detect() -> Result<Self> {
+    /// Placeholders for a user working in `work_dir`.
+    pub fn detect(work_dir: &Path) -> Result<Self> {
         let home = PathBuf::from(std::env::var_os("HOME").context("HOME is not set")?);
-        let work_dir = std::env::current_dir()?.canonicalize()?;
+        let work_dir = work_dir.canonicalize()?;
         let repo_root = repo_root(&work_dir);
         Ok(Self {
             home: home.canonicalize()?,
