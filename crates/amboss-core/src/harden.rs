@@ -284,7 +284,7 @@ fn from_allowed_tools(value: Option<&Value>, warnings: &mut Vec<String>) -> Valu
     };
     let mut caps = json!({
         "read": [], "write": [], "git": [], "forge": [], "run": [],
-        "commands": [], "network": [], "mcp": []
+        "commands": [], "network": [], "web": [], "mcp": []
     });
     let mut add = |field: &str, value: String| {
         caps[field]
@@ -339,7 +339,8 @@ fn from_allowed_tools(value: Option<&Value>, warnings: &mut Vec<String>) -> Valu
             ("WebFetch", Some(arg)) if arg.starts_with("domain:") => {
                 add("network", arg["domain:".len()..].into());
             }
-            ("WebFetch" | "WebSearch", _) => warnings.push(format!(
+            ("WebSearch", _) => add("web", "search".into()),
+            ("WebFetch", _) => warnings.push(format!(
                 "dropped unrestricted {tool}; declare the hosts it needs"
             )),
             (t, None) if t.starts_with("mcp__") => match t["mcp__".len()..].split_once("__") {
@@ -431,10 +432,11 @@ mod tests {
                 "git": ["read", "commit"],
                 "run": ["project-code"],
                 "network": ["docs.rs"],
+                "web": ["search"],
                 "mcp": ["github/get_issue"]
             })
         );
-        assert_eq!(warnings.len(), 6, "{warnings:?}");
+        assert_eq!(warnings.len(), 5, "{warnings:?}");
     }
 
     #[test]

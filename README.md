@@ -91,7 +91,8 @@ What a run does:
 - **Sandbox.** The agent and every command it starts run under Seatbelt: writes only in the clone,
   the home directory hidden except the tools they need, network only through an egress proxy that
   allows the skill's hosts and the agent's. `network: [public]` allows any public host on port 443
-  (and web search) but never localhost.
+  but never localhost; `web: [search]` allows the harness's web search, which runs outside the sandbox. A harness
+  must turn off code mode (tools that run scripts calling other tools) or count the run as unchecked.
 - **Outward actions and MCP calls** never run in the sandbox, and the run never holds credentials for
   them. The broker outside the sandbox checks each against the grants and asks the user; pushes are
   checked to contain only commits inside `write`.

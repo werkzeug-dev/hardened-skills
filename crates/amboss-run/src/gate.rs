@@ -125,7 +125,7 @@ pub enum Action {
     Edit(Vec<PathBuf>),
     /// Fetching a URL.
     Fetch(String),
-    /// A web search run by the agent's provider, outside the proxy.
+    /// A web search run outside the proxy (by the model provider or the harness's search service).
     Search,
     /// A tool of an MCP server, by the names the server uses.
     Mcp { server: String, tool: String },
@@ -168,8 +168,8 @@ pub fn decide(cfg: &Config, action: &Action) -> Decision {
             )),
             None => Decision::Deny(format!("cannot tell which host {url} is")),
         },
-        Action::Search if cfg.network.iter().any(|h| h == "public") => Decision::Allow,
-        Action::Search => Decision::Deny("web search needs `network: public`".into()),
+        Action::Search if cfg.has("web", "search") => Decision::Allow,
+        Action::Search => Decision::Deny("web search needs `web: search`".into()),
         // amboss's own tools check their input when they run; the stand-ins for the user's
         // servers forward to the broker, which checks the grant again and confirms each call.
         Action::Mcp { server, .. } if server == "amboss" => Decision::Allow,

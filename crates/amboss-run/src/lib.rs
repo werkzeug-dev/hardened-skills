@@ -1247,6 +1247,11 @@ skill)"
             network.join(", ")
         ));
     }
+    if !list("web").is_empty() {
+        lines.push(
+            "  web      search (the queries leave the sandbox for the search service)".into(),
+        );
+    }
     let forge_reads = list("forge").iter().any(|v| v.ends_with(":read"));
     if forge_reads && !forge_token {
         lines.push(

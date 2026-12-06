@@ -119,6 +119,7 @@ const FIELDS: &[(&str, &[&str])] = &[
     ("run", &["project-code", "install", "agents"]),
     ("commands", &[]),
     ("network", &[]),
+    ("web", &["search"]),
     ("mcp", &[]),
 ];
 
@@ -311,7 +312,7 @@ pub fn risk_class(caps: &Value, mcp_read_only: &[&str]) -> &'static str {
         "outward"
     } else if has("run", "project-code") || has("run", "install") {
         "exec"
-    } else if any("network") {
+    } else if any("network") || any("web") {
         "network"
     } else if any("write")
         || ["branch", "commit", "rewrite", "worktree"]

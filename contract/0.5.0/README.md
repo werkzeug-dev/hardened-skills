@@ -41,8 +41,9 @@ when, and only when, they appear in all capitals.
 15. [Distribution](#distribution)
 16. [Versioning and extensions](#versioning-and-extensions)
 17. [Conformance](#conformance)
-18. [Changes from 0.4.0](#changes-from-040)
-19. [Open questions](#open-questions)
+18. [Abstract actions](#abstract-actions)
+19. [Changes from 0.4.0](#changes-from-040)
+20. [Open questions](#open-questions)
 
 ## Terms
 
@@ -181,6 +182,7 @@ an unknown field or value.
 | | `agents` | start other agent sessions · **outward** |
 | `commands` | [command patterns](#command-patterns) | specific commands when `run: project-code` is not granted |
 | `network` | [hosts](#hosts), or `public` | reaching those hosts, by any means; `public`: any public host on port 443 |
+| `web` | `search` | web search run outside the sandbox by the model provider or a search service the harness uses; the queries reach that service. Reading results needs `network` |
 | `mcp` | `server/tool` | calling those MCP tools; outward unless the harness classifies the tool as read-only |
 
 Rules:
@@ -383,7 +385,7 @@ Every skill has exactly one risk class, the first that applies:
 |---|---|
 | `outward` | any outward capability (`git: push`, `forge: *:write`, `run: agents`, an MCP tool not classified read-only) |
 | `exec` | `run: project-code` or `run: install` |
-| `network` | any `network` host or `public` (data can leave the machine to those hosts) |
+| `network` | any `network` host, `public` or `web: search` (data can leave the machine) |
 | `local-write` | any `write` path, or `git: branch`, `commit`, `rewrite`, `worktree` |
 | `read-only` | everything else |
 
@@ -428,6 +430,7 @@ used in a session) MUST map grants to its permission system as follows, and MUST
 | `run: project-code`, `run: install` | each command asks, unless the user chose otherwise at consent |
 | `commands` | matching commands allowed; others ask |
 | `network` | allowed hosts allowed (`public`: every public host); others denied where the harness can enforce it |
+| `web: search` | ask |
 | `mcp` | granted tools ask, unless the user classified them read-only; others denied |
 | not granted | denied |
 
@@ -445,7 +448,8 @@ Both levels also rest on **tool-level checks**: the harness intercepts the agent
 `commands`, the `git` and `forge` values and the [conversation mapping](#conversation-mapping)
 precise, and they tell the agent why something was denied. Isolation does not depend on them:
 I1 to I10 bound what any command can do. A harness that cannot intercept tool calls, or whose
-interception fails open, MUST say so with the level (for example "isolated; commands are not
+interception fails open, or that leaves on tools hiding inner calls (code mode, tools exposed as
+commands; see [Abstract actions](#abstract-actions)), MUST say so with the level (for example "isolated; commands are not
 checked one by one"), and MUST NOT run `not isolated` skills without it.
 
 ## Review
@@ -502,13 +506,46 @@ part of 0.5.0; it returns as a separate profile when skills can carry tools.
 
 A harness claims conformance per layer: `manifest`, or `manifest + isolated`.
 
+## Abstract actions
+
+Grants never name a harness's tools. A harness maps each tool call to one of these actions and
+decides it from the grants; tools it cannot map are denied.
+
+| Action | Examples | Granted by |
+|---|---|---|
+| read | Claude Code `Read`; OpenCode `read`, `glob`, `grep`; Oh My Pi `read` (files), `grep`, `glob` | `read` |
+| edit | Claude Code `Edit`, `Write`; Codex and OpenCode `apply_patch`; Oh My Pi `edit`, `ast_edit` | `write` |
+| exec | Claude Code `Bash`; Codex `exec_command`; OpenCode and Oh My Pi `bash` | `git`, `forge`, `run`, `commands` |
+| fetch | Claude Code `WebFetch`; OpenCode `webfetch`; Oh My Pi `read` (URLs) | `network` |
+| search | Claude Code `WebSearch`; Codex `web_search`; OpenCode `websearch`; Oh My Pi `web_search` | `web: search` |
+| MCP call | a tool of one of the user's MCP servers | `mcp` |
+| sub-agent | Claude Code `Agent`; Codex `spawn_agent`; OpenCode and Oh My Pi `task` | `run: agents` |
+| question | Claude Code `AskUserQuestion`; Codex `request_user_input`; OpenCode `question`; Oh My Pi `ask` | `asks` (isolated), always (conversation) |
+| internal | plans, to-do lists, tool loading | always |
+
+Rules:
+
+- A tool whose effect depends on its input is mapped per call, to every action the call performs (a
+  `read` of a URL is a fetch; applying a staged edit is an edit).
+- MCP calls are identified by the server and tool the harness connected, never by parsing the tool
+  name: harnesses name them differently (`mcp__server__tool`, `mcp__server_tool`, `server_tool`).
+- Tools that run code which calls other tools (code mode: Codex `exec`, OpenCode `execute`, pi
+  `codemode`, Oh My Pi `eval`), and harness tools exposed as shell commands, hide the inner calls
+  from tool-level checks. The harness MUST turn them off for a skill, or check every inner call,
+  or run the skill as one whose tool calls are not checked ([Enforcement levels](#enforcement-levels)).
+- A tool that runs outside the sandbox and fits none of these actions needs a new `web` value in a
+  later contract version; until then it is denied.
+
 ## Changes from 0.4.0
 
 - New `network: public` for skills whose hosts cannot be known in advance.
+- New `web: search` for searches run outside the sandbox; tools are named by what they do, never by
+  a harness's tool name ([Abstract actions](#abstract-actions)).
 - Called skills run with the caller's grants (not an intersection no single-agent harness can
   enforce); harnesses may offer them through their own skill mechanism.
 - Authenticated services are reached through MCP servers, never with credentials in the run.
-- Tool-level checks are named, and a harness that cannot provide them says so.
+- Tool-level checks are named, and a harness that cannot provide them says so; code mode and
+  tools exposed as commands count as unchecked unless every inner call is checked.
 
 - **Breaking:** `runs: task|session` becomes `context: isolated|conversation`; new `asks` for
   isolated skills that confirm decisions with the user.

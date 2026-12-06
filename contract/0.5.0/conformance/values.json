@@ -1,5 +1,5 @@
 {
-  "description": "Single values by kind (read, write, command, network, mcp, skill) and whether the schema accepts them. To check with the schema, place the value alone in the matching field of a minimal manifest.",
+  "description": "Single values by kind (read, write, command, network, web, mcp, skill) and whether the schema accepts them. To check with the schema, place the value alone in the matching field of a minimal manifest.",
   "cases": [
     {
       "kind": "read",
@@ -336,6 +336,17 @@
       "kind": "network",
       "value": "Public",
       "valid": false
+    },
+    {
+      "kind": "web",
+      "value": "search",
+      "valid": true
+    },
+    {
+      "kind": "web",
+      "value": "fetch",
+      "valid": false,
+      "why": "fetching is a network grant"
     }
   ]
 }

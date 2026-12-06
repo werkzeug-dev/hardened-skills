@@ -497,6 +497,37 @@
         "skills": {}
       },
       "expect": "ask"
+    },
+    {
+      "id": "search-added",
+      "before": {
+        "capabilities": {
+          "network": [
+            "public"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {}
+      },
+      "after": {
+        "capabilities": {
+          "network": [
+            "public"
+          ],
+          "web": [
+            "search"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {}
+      },
+      "expect": "ask"
     }
   ]
 }

@@ -389,8 +389,10 @@ pub(crate) fn decide(cfg: &gate::Config, s: &Settings, action: &Action) -> Verdi
             )),
             None => Verdict::Deny(format!("cannot tell which host {url} is")),
         },
-        Action::Search if cfg.network.iter().any(|h| h == "public") => Verdict::Allow,
-        Action::Search => Verdict::Deny("web search needs `network: public`".into()),
+        Action::Search if s.grants.has("web", "search") => {
+            Verdict::Ask("search the web (the queries go to the search service)".into())
+        }
+        Action::Search => Verdict::Deny("web search needs `web: search`".into()),
         Action::Mcp { server, tool } => {
             let name = format!("{server}/{tool}");
             let granted = cfg.caps["mcp"]

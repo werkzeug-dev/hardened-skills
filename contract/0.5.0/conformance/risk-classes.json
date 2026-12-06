@@ -111,6 +111,14 @@
         ]
       },
       "class": "network"
+    },
+    {
+      "capabilities": {
+        "web": [
+          "search"
+        ]
+      },
+      "class": "network"
     }
   ]
 }

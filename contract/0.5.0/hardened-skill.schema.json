@@ -45,6 +45,7 @@
           "run",
           "commands",
           "network",
+          "web",
           "mcp"
         ]
       },
@@ -311,6 +312,16 @@
               {
                 "const": "public"
               }
+            ]
+          }
+        },
+        "web": {
+          "description": "Tools run outside the sandbox: search sends queries to the model provider or the harness's search service.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "search"
             ]
           }
         },

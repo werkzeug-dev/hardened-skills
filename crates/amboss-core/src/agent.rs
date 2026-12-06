@@ -260,6 +260,8 @@ sudo, claude or codex: use the capabilities above (publishing and opening things
 port (localhost:3000). No IP addresses or wildcards. Forge and package registry hosts are added \
 automatically. Only when the skill must read from hosts nobody can list in advance (researching on \
 the web), use `public` instead: every public host on port 443.
+- web: search when the skill searches the web (the search runs outside the sandbox; reading the \
+results still needs network hosts or public).
 - Services that need the user's login (issue trackers, chat, documentation platforms) are not \
 network hosts: use their MCP tools.
 - mcp: MCP tools as server/tool, no wildcards.
