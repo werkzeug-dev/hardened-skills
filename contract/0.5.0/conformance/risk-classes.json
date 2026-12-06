@@ -103,6 +103,14 @@
       },
       "mcp_read_only": [],
       "class": "outward"
+    },
+    {
+      "capabilities": {
+        "network": [
+          "public"
+        ]
+      },
+      "class": "network"
     }
   ]
 }

@@ -146,8 +146,14 @@ Each entry of `skills` is a skill name, optionally pinned: `codebase-design` or
 - The harness MUST resolve each entry to a verified hardened skill. A pinned entry MUST match the
   manifest digest exactly; an unpinned entry SHOULD resolve to a skill with the same `source.repo`
   as the caller, and the harness MUST show which skill it resolved.
-- A called skill runs with the **intersection** of its own grants and the caller's grants. In an
-  isolated run, a called `conversation` skill is unavailable and the harness MUST say so to the agent.
+- A called skill runs inside the caller's run, by the same agent, with the **caller's grants**: a
+  harness cannot split one agent's access by whose instructions it follows. The called skill's own
+  grants are never added. Consent therefore shows the listed skills next to the caller's grants, and
+  a skill that needs more than its caller grants fails inside the run, where the gate tells the agent
+  why. In an isolated run, a called `conversation` skill is unavailable and the harness MUST say so
+  to the agent.
+- The harness MAY offer listed skills through its own skill mechanism, or as files the agent reads;
+  either way their files are readable and nothing else changes.
 - The [consent record](#consent) stores the manifest digest each entry resolved to. If an entry later
   resolves to a different digest, the harness MUST tell the user before the run. Authors therefore
   need not pin; pinning makes resolution exact.
@@ -174,7 +180,7 @@ an unknown field or value.
 | | `install` | add or update dependencies (manifests, lockfiles, dependency directories) and reach the project's package registries |
 | | `agents` | start other agent sessions · **outward** |
 | `commands` | [command patterns](#command-patterns) | specific commands when `run: project-code` is not granted |
-| `network` | [hosts](#hosts) | reaching those hosts, by any means |
+| `network` | [hosts](#hosts), or `public` | reaching those hosts, by any means; `public`: any public host on port 443 |
 | `mcp` | `server/tool` | calling those MCP tools; outward unless the harness classifies the tool as read-only |
 
 Rules:
@@ -221,6 +227,11 @@ by `:port`. The default port is 443.
   private and multicast addresses unless the host is `localhost:<port>`. This blocks DNS rebinding
   and cloud metadata endpoints.
 - Any reachable host can receive data. Consent text MUST say so ([Consent](#consent)).
+- `public` grants every public host on port 443, for skills whose hosts cannot be known in advance
+  (research, reading documentation). The address rules above still apply: loopback, link-local,
+  private and multicast addresses stay unreachable. Consent text MUST say that any host on the
+  internet can receive data. `public` covers every host on port 443, so listing such hosts beside it
+  adds nothing; `localhost:<port>` and other ports are still listed on their own.
 
 ### MCP tools
 
@@ -311,6 +322,11 @@ allow, and never credentials that can perform an outward action.**
   confirmation by naming a command differently.
 - Publishing packages, deploying and changing cloud resources have no capability in 0.5.0, and no
   credentials for them reach a run.
+- **Services that need the user's credentials** (issue trackers, chat, documentation platforms, any
+  authenticated API) are reached through MCP servers the user configured, never with credentials in
+  the run: the skill grants `mcp: [server/tool]`, the server runs outside the run with its own
+  credentials, and every call not classified read-only is confirmed. A `network` grant to such a
+  service reaches it only without the user's credentials.
 - Unauthenticated requests to a reachable host remain possible, including with credentials the
   skill brings itself. This is why every reachable host is disclosed as a place data can be sent.
 
@@ -367,7 +383,7 @@ Every skill has exactly one risk class, the first that applies:
 |---|---|
 | `outward` | any outward capability (`git: push`, `forge: *:write`, `run: agents`, an MCP tool not classified read-only) |
 | `exec` | `run: project-code` or `run: install` |
-| `network` | any `network` host (data can leave the machine to those hosts) |
+| `network` | any `network` host or `public` (data can leave the machine to those hosts) |
 | `local-write` | any `write` path, or `git: branch`, `commit`, `rewrite`, `worktree` |
 | `read-only` | everything else |
 
@@ -411,7 +427,8 @@ used in a session) MUST map grants to its permission system as follows, and MUST
 | outward actions | ask every time |
 | `run: project-code`, `run: install` | each command asks, unless the user chose otherwise at consent |
 | `commands` | matching commands allowed; others ask |
-| `network` | allowed hosts allowed; others denied where the harness can enforce it |
+| `network` | allowed hosts allowed (`public`: every public host); others denied where the harness can enforce it |
+| `mcp` | granted tools ask, unless the user classified them read-only; others denied |
 | not granted | denied |
 
 ## Enforcement levels
@@ -422,6 +439,14 @@ The harness MUST show one of these for each run, at consent and when the run sta
 |---|---|
 | `isolated` | every requirement of the [isolated profile](#isolated-profile) holds |
 | `not isolated` | grants are mapped to the harness's permission rules ([Conversation mapping](#conversation-mapping)); the skill acts with the user's own access where those rules allow |
+
+Both levels also rest on **tool-level checks**: the harness intercepts the agent's tool calls
+(commands, edits, fetches, MCP calls) and decides each against the grants. They are what makes
+`commands`, the `git` and `forge` values and the [conversation mapping](#conversation-mapping)
+precise, and they tell the agent why something was denied. Isolation does not depend on them:
+I1 to I10 bound what any command can do. A harness that cannot intercept tool calls, or whose
+interception fails open, MUST say so with the level (for example "isolated; commands are not
+checked one by one"), and MUST NOT run `not isolated` skills without it.
 
 ## Review
 
@@ -478,6 +503,12 @@ part of 0.5.0; it returns as a separate profile when skills can carry tools.
 A harness claims conformance per layer: `manifest`, or `manifest + isolated`.
 
 ## Changes from 0.4.0
+
+- New `network: public` for skills whose hosts cannot be known in advance.
+- Called skills run with the caller's grants (not an intersection no single-agent harness can
+  enforce); harnesses may offer them through their own skill mechanism.
+- Authenticated services are reached through MCP servers, never with credentials in the run.
+- Tool-level checks are named, and a harness that cannot provide them says so.
 
 - **Breaking:** `runs: task|session` becomes `context: isolated|conversation`; new `asks` for
   isolated skills that confirm decisions with the user.

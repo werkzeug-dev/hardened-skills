@@ -276,7 +276,7 @@ optionally ending in `**` (the remaining arguments)"
     if at.starts_with("/capabilities/network/") {
         return format!(
             "network: {value}: a lowercase DNS name, optionally with :port (default 443), or \
-localhost:<port>; no IP addresses or wildcards"
+localhost:<port>, or `public` for every public host; no IP addresses or wildcards"
         );
     }
     if at.is_empty() {

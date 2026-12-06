@@ -413,6 +413,90 @@
         }
       },
       "expect": "none"
+    },
+    {
+      "id": "public-covers-hosts",
+      "before": {
+        "capabilities": {
+          "network": [
+            "public"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {}
+      },
+      "after": {
+        "capabilities": {
+          "network": [
+            "docs.rs"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {}
+      },
+      "expect": "none"
+    },
+    {
+      "id": "widened-to-public",
+      "before": {
+        "capabilities": {
+          "network": [
+            "docs.rs"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {}
+      },
+      "after": {
+        "capabilities": {
+          "network": [
+            "public"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {}
+      },
+      "expect": "ask"
+    },
+    {
+      "id": "public-does-not-cover-other-ports",
+      "before": {
+        "capabilities": {
+          "network": [
+            "public"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {}
+      },
+      "after": {
+        "capabilities": {
+          "network": [
+            "api.example.com:8443"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {}
+      },
+      "expect": "ask"
     }
   ]
 }

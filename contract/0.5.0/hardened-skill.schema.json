@@ -300,11 +300,18 @@
           }
         },
         "network": {
-          "description": "Reachable hosts. Any reachable host can receive data.",
+          "description": "Reachable hosts, or `public` for every public host on port 443. Any reachable host can receive data.",
           "type": "array",
           "uniqueItems": true,
           "items": {
-            "$ref": "#/$defs/host"
+            "anyOf": [
+              {
+                "$ref": "#/$defs/host"
+              },
+              {
+                "const": "public"
+              }
+            ]
           }
         },
         "mcp": {

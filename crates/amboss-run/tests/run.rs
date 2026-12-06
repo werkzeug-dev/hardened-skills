@@ -9,6 +9,7 @@ use std::process::Command;
 use std::sync::Arc;
 
 use amboss_core::consent::Change;
+use amboss_run::session::{self, Session};
 use amboss_run::{Agent, AgentAccess, Answer, Launch, Options, Prepared, Ui};
 
 #[derive(Debug)]
@@ -76,6 +77,7 @@ fn a_run_stays_in_its_copy_and_comes_back_as_a_patch() {
         state_root: root.join("state"),
         tools: ("/bin/cat".into(), Vec::new()),
         servers: BTreeMap::new(),
+        skills: BTreeMap::new(),
         interactive: false,
         assume: false,
         allow_read: Vec::new(),
@@ -86,6 +88,7 @@ fn a_run_stays_in_its_copy_and_comes_back_as_a_patch() {
         hosts: Vec::new(),
         access: AgentAccess::default(),
         shares_user_state: false,
+        checks_tools: true,
     };
     let prepared = Prepared::new(&skill, agent, opts).unwrap();
     assert!(prepared.summary().contains("probe"));
@@ -150,4 +153,56 @@ test -n \"$AMBOSS_GATE\" && echo 'PROBE gate env: yes' || echo 'PROBE gate env: 
         "fn a() {}\n",
         "the project only changes on apply, and only inside the grants"
     );
+}
+
+#[test]
+fn a_conversation_skill_gets_a_session_gate_after_consent() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let project = root.join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    git(&project, &["init", "-q"]);
+    let skill = root.join("skill");
+    std::fs::create_dir_all(&skill).unwrap();
+    std::fs::write(
+        skill.join("SKILL.md"),
+        "---\nname: talk\ndescription: Talks it through.\n---\nTalk.\n",
+    )
+    .unwrap();
+    std::fs::write(
+        skill.join("hardened.yaml"),
+        "version: \"0.5.0\"\ncontext: conversation\ncapabilities:\n  read: [$REPO_ROOT/**]\nfiles: {}\nhardened-by: { tool: test }\n",
+    )
+    .unwrap();
+    amboss_core::harden::pin(&skill).unwrap();
+
+    let mut agent = Agent {
+        program: "/bin/sh".into(),
+        hosts: Vec::new(),
+        access: AgentAccess::default(),
+        shares_user_state: true,
+        checks_tools: false,
+    };
+    let opts = || session::Options {
+        project: project.clone(),
+        state_root: root.join("state"),
+        servers: BTreeMap::new(),
+        skills: BTreeMap::new(),
+        allow_writes: false,
+        allow_commands: false,
+        read_only_mcp: Vec::new(),
+    };
+    assert!(
+        Session::new(&skill, &agent, opts()).is_err(),
+        "unchecked tools"
+    );
+    agent.checks_tools = true;
+    let s = Session::new(&skill, &agent, opts()).unwrap();
+    assert!(s.summary().contains("not isolated"), "{}", s.summary());
+    assert!(s.env().is_err(), "no consent yet");
+    s.agree().unwrap();
+    assert_eq!(s.consent(), Change::None);
+    let env = s.env().unwrap();
+    assert_eq!(env[0].0, amboss_run::gate::GATE_ENV);
+    amboss_run::gate::Config::load(Path::new(&env[0].1)).unwrap();
 }

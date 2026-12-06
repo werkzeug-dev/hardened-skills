@@ -6,7 +6,6 @@ capabilities:
   write: [$REPO_ROOT/.scratch/**]
   git: [read]
   forge: ["issues:read", "issues:write"]
-  network: [api.linear.app]
 skills: [setup-matt-pocock-skills]
 files:
   SKILL.md: "sha256:56ec23c5b2782785d4e65bff9e315b6d3aeb4ef977c174a219e99489fada1995"

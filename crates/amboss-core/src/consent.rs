@@ -87,6 +87,10 @@ fn widened(before: &Value, after: &Value) -> Vec<String> {
             "write" => paths(&["write"]),
             "git" if value == "read" => !values(before, "git").is_empty(),
             "commands" => has("commands", value) || has("run", "project-code"),
+            // `public` covers every host on port 443, not other ports or the local machine.
+            "network" => {
+                has("network", value) || (has("network", "public") && !value.contains(':'))
+            }
             _ => has(field, value),
         }
     };

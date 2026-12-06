@@ -51,11 +51,16 @@ pub struct Config {
     pub broker: PathBuf,
     /// Whether the `ask` tool is offered.
     pub asks: bool,
+    /// Set when the skill runs in the user's session instead of the sandbox.
+    pub(crate) session: Option<crate::session::Settings>,
 }
 
 impl Config {
     pub fn load(path: &Path) -> Result<Self> {
-        let v: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
+        Self::from_json(&serde_json::from_str(&fs::read_to_string(path)?)?)
+    }
+
+    pub fn from_json(v: &Value) -> Result<Self> {
         let strings = |k: &str| -> Vec<String> {
             v[k].as_array()
                 .into_iter()
@@ -74,6 +79,11 @@ impl Config {
             log: path("log")?,
             broker: path("broker")?,
             asks: v["asks"] == true,
+            session: if v["mode"] == "session" {
+                Some(crate::session::Settings::load(v)?)
+            } else {
+                None
+            },
         })
     }
 
@@ -103,8 +113,11 @@ impl Config {
 /// One thing the agent wants to do, as the harness integration reports it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
-    /// Something that acts only inside the sandbox (reading files, planning, to-do lists).
+    /// Something that changes nothing and reads nothing (planning, to-do lists).
     Internal,
+    /// Reading these files or listing these folders (absolute, or relative to the working
+    /// directory). In a sandbox the sandbox confines reads.
+    Read(Vec<PathBuf>),
     /// A shell command line.
     Exec(String),
     /// Creating, changing or deleting these files (absolute, or relative to the working
@@ -132,7 +145,7 @@ pub enum Decision {
 #[must_use]
 pub fn decide(cfg: &Config, action: &Action) -> Decision {
     match action {
-        Action::Internal => Decision::Allow,
+        Action::Internal | Action::Read(_) => Decision::Allow,
         Action::Exec(line) => decide_bash(cfg, line),
         Action::Edit(paths) => {
             let outside = paths
@@ -155,9 +168,8 @@ pub fn decide(cfg: &Config, action: &Action) -> Decision {
             )),
             None => Decision::Deny(format!("cannot tell which host {url} is")),
         },
-        Action::Search => Decision::Deny(
-            "web search runs outside the sandbox's network allowlist and is not available".into(),
-        ),
+        Action::Search if cfg.network.iter().any(|h| h == "public") => Decision::Allow,
+        Action::Search => Decision::Deny("web search needs `network: public`".into()),
         // amboss's own tools check their input when they run; the stand-ins for the user's
         // servers forward to the broker, which checks the grant again and confirms each call.
         Action::Mcp { server, .. } if server == "amboss" => Decision::Allow,
@@ -193,32 +205,49 @@ fn normal(path: &Path) -> PathBuf {
     out
 }
 
-/// The gate for a harness hook: decide `action` for the run named by `AMBOSS_GATE` (set in the
-/// agent's environment) and log it. `Ok` allows; `Err` carries what the agent should be told.
-/// Outside an amboss run (`AMBOSS_GATE` unset) everything is allowed.
-pub fn check(action: &Action) -> Result<(), String> {
+/// What the harness does with a tool call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Verdict {
+    Allow,
+    /// Ask the user through the harness's own permission prompt (sessions only), with this
+    /// description of what the agent wants to do.
+    Ask(String),
+    /// Refuse, with what the agent should be told.
+    Deny(String),
+}
+
+/// The gate for a harness hook: decide `action` for the run or session named by `AMBOSS_GATE`
+/// (set in the agent's environment) and log it. Outside amboss (`AMBOSS_GATE` unset) everything
+/// is allowed.
+#[must_use]
+pub fn check(action: &Action) -> Verdict {
     let Some(path) = std::env::var_os(GATE_ENV) else {
-        return Ok(());
+        return Verdict::Allow;
     };
-    let cfg = Config::load(Path::new(&path))
-        .map_err(|e| format!("amboss cannot read its gate configuration: {e:#}"))?;
-    let (outcome, message) = match decide(&cfg, action) {
-        Decision::Allow => ("allow", String::new()),
-        Decision::Deny(why) => ("deny", why),
-        Decision::Confirm(what) => (
-            "redirect",
-            format!(
+    let cfg = match Config::load(Path::new(&path)) {
+        Ok(cfg) => cfg,
+        Err(e) => {
+            return Verdict::Deny(format!("amboss cannot read its gate configuration: {e:#}"));
+        }
+    };
+    let verdict = match &cfg.session {
+        Some(s) => crate::session::decide(&cfg, s, action),
+        None => match decide(&cfg, action) {
+            Decision::Allow => Verdict::Allow,
+            Decision::Deny(why) => Verdict::Deny(why),
+            Decision::Confirm(what) => Verdict::Deny(format!(
                 "outward actions do not run in the sandbox. Run each one alone with the `{OUTWARD}` \
 tool of the `amboss` MCP server, which asks the user and runs it with their credentials:\n{what}"
-            ),
-        ),
+            )),
+        },
     };
-    log(&cfg.log, outcome, &summarize(action), &message);
-    if message.is_empty() {
-        Ok(())
-    } else {
-        Err(message)
-    }
+    let (outcome, message) = match &verdict {
+        Verdict::Allow => ("allow", ""),
+        Verdict::Ask(what) => ("ask", what.as_str()),
+        Verdict::Deny(why) => ("deny", why.as_str()),
+    };
+    log(&cfg.log, outcome, &summarize(action), message);
+    verdict
 }
 
 /// The environment variable that points the gate at a run's configuration.
@@ -227,6 +256,14 @@ pub const GATE_ENV: &str = "AMBOSS_GATE";
 fn summarize(action: &Action) -> String {
     let s = match action {
         Action::Internal => "internal".to_string(),
+        Action::Read(paths) => format!(
+            "read: {}",
+            paths
+                .iter()
+                .map(|p| p.display().to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
         Action::Exec(line) => format!("exec: {line}"),
         Action::Edit(paths) => format!(
             "edit: {}",
@@ -262,12 +299,16 @@ pub fn url_authority(url: &str) -> Option<(String, u16)> {
     }
 }
 
-/// Whether `host:port` is granted: `host` grants port 443, `host:port` that port.
+/// Whether `host:port` is granted: `host` grants port 443, `host:port` that port, `public` every
+/// host on port 443 except the local machine. Addresses are checked when connecting.
 #[must_use]
 pub fn host_allowed(allowed: &[String], host: &str, port: u16) -> bool {
-    allowed
-        .iter()
-        .any(|a| *a == format!("{host}:{port}") || (port == 443 && a == host))
+    let local = host == "localhost" || host.ends_with(".localhost");
+    allowed.iter().any(|a| {
+        *a == format!("{host}:{port}")
+            || (port == 443 && a == host)
+            || (port == 443 && a == "public" && !local)
+    })
 }
 
 fn decide_bash(cfg: &Config, line: &str) -> Decision {
@@ -393,6 +434,7 @@ mod tests {
             log: "/dev/null".into(),
             broker: "/dev/null".into(),
             asks: false,
+            session: None,
         }
     }
 
@@ -462,6 +504,10 @@ mod tests {
         assert!(matches!(fetch("http://docs.rs/"), Decision::Deny(_)));
         assert_eq!(fetch("http://localhost:3000/"), Decision::Allow);
         assert!(matches!(fetch("https://evil.example/"), Decision::Deny(_)));
+        let public = vec!["public".to_string()];
+        assert!(host_allowed(&public, "docs.rs", 443));
+        assert!(!host_allowed(&public, "docs.rs", 8443));
+        assert!(!host_allowed(&public, "localhost", 443));
         assert!(matches!(decide(&c, &Action::Search), Decision::Deny(_)));
         let mcp = |server: &str, tool: &str| {
             decide(

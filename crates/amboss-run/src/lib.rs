@@ -20,6 +20,7 @@ pub mod mcp;
 pub mod proxy;
 pub mod review;
 pub mod sandbox;
+pub mod session;
 pub mod tools;
 pub mod workspace;
 
@@ -60,6 +61,10 @@ pub struct Agent {
     /// The agent uses the user's own agent state or login rather than a folder and credential of
     /// its own; the run is then not isolated (I3/I5).
     pub shares_user_state: bool,
+    /// The caller routes the agent's tool calls to [`gate::check`] and blocks what it denies.
+    /// Without, `commands` and the `git`/`forge` values are not checked one by one (the sandbox
+    /// still bounds them), and skills cannot run in the user's session.
+    pub checks_tools: bool,
 }
 
 /// What the caller decides for a run.
@@ -74,6 +79,9 @@ pub struct Options {
     pub tools: (PathBuf, Vec<String>),
     /// The user's MCP servers by name; every server the skill uses must be here.
     pub servers: BTreeMap<String, mcp::Server>,
+    /// Where the skills a skill lists are, by name (for example from an approved toolbox). Names
+    /// missing here are looked up next to the skill (registry layout).
+    pub skills: BTreeMap<String, PathBuf>,
     /// Someone can answer the skill's questions (`asks: true`) during the run.
     pub interactive: bool,
     /// Let a skill that asks run without anyone to answer, on assumptions it states.
@@ -156,7 +164,7 @@ impl Prepared {
         if policy::context(&skill.manifest) == "conversation" {
             bail!(
                 "{name} works in the user's conversation (context: conversation), which an isolated \
-run does not have; run it in the agent's own session instead"
+run does not have; use a `session::Session` instead"
             );
         }
         if policy::asks(&skill.manifest) && !opts.interactive && !opts.assume {
@@ -188,7 +196,7 @@ run; run it interactively, or let it proceed on assumptions it states"
             std::fs::create_dir_all(run_dir.join(dir))?;
         }
         copy_dir(&skill.dir, &run_dir.join("skill"))?;
-        let helpers = provide_skills(&skill, &run_dir.join("skills"))?;
+        let helpers = provide_skills(&skill, &opts.skills, Some(&run_dir.join("skills")))?;
         let ws = workspace::prepare(&roots, &grants, &run_dir.join("ws"))?;
         workspace::stage_temp(&roots, &grants, &run_dir.join("tmp"))?;
 
@@ -236,6 +244,18 @@ run; run it interactively, or let it proceed on assumptions it states"
         &self.skill.name
     }
 
+    /// The skills this skill lists that the run provides, by name, with their folder in the run.
+    /// The caller MAY register them with the agent's own skill mechanism; the instructions also
+    /// point the agent at their `SKILL.md`.
+    #[must_use]
+    pub fn skills(&self) -> Vec<(String, PathBuf)> {
+        self.helpers
+            .available
+            .iter()
+            .map(|(name, _, dir)| (name.clone(), dir.clone()))
+            .collect()
+    }
+
     /// Identity, risk, grants with resolved paths, what is confirmed, and the enforcement level:
     /// what the user sees before agreeing.
     #[must_use]
@@ -254,6 +274,12 @@ run; run it interactively, or let it proceed on assumptions it states"
             (level, &self.unmet),
             !self.opts.forge_tokens.is_empty(),
         );
+        if !self.agent.checks_tools {
+            text.push_str(
+                "\n  note     commands are not checked one by one (the agent's tool calls are not \
+intercepted); the sandbox still confines files, network and credentials",
+            );
+        }
         let _ = write!(
             text,
             "\n  copy     {} files the skill may not read are hidden",
@@ -339,6 +365,7 @@ run; run it interactively, or let it proceed on assumptions it states"
             log: run_dir.join("gate.log"),
             broker: run_dir.join("broker.sock"),
             asks: self.can_ask(),
+            session: None,
         };
         std::fs::write(&gate_file, cfg.to_json().to_string())?;
 
@@ -1036,7 +1063,11 @@ struct Helpers {
 /// Copy the listed skills next to the run. They are looked up beside the skill being run:
 /// `<registry>/<name>/<version>/` (highest version) or `<dir>/<name>/`. Pinned entries must
 /// match their manifest digest; unpinned ones must come from the same source repository.
-fn provide_skills(skill: &Skill, into: &Path) -> Result<Helpers> {
+fn provide_skills(
+    skill: &Skill,
+    known: &BTreeMap<String, PathBuf>,
+    into: Option<&Path>,
+) -> Result<Helpers> {
     let mut helpers = Helpers::default();
     let our_repo = skill.manifest["source"]["repo"].as_str();
     for entry in skill.manifest["skills"].as_array().into_iter().flatten() {
@@ -1044,8 +1075,12 @@ fn provide_skills(skill: &Skill, into: &Path) -> Result<Helpers> {
         let name = policy::skill_name(entry);
         let pin = entry.split_once('@').map(|(_, d)| d);
         let mut unavailable = |why: &str| helpers.unavailable.push(format!("{name} ({why})"));
-        let Some(dir) = find_skill(&skill.dir, name) else {
-            unavailable("not found next to this skill");
+        let Some(dir) = known
+            .get(name)
+            .cloned()
+            .or_else(|| find_skill(&skill.dir, name))
+        else {
+            unavailable("not found");
             continue;
         };
         let Ok(other) = Skill::load(&dir) else {
@@ -1064,13 +1099,20 @@ fn provide_skills(skill: &Skill, into: &Path) -> Result<Helpers> {
             }
             _ => {}
         }
-        if policy::context(&other.manifest) == "conversation" {
+        if into.is_some() && policy::context(&other.manifest) == "conversation" {
             unavailable("needs the user's conversation");
             continue;
         }
-        std::fs::create_dir_all(into)?;
-        let dst = into.join(name);
-        copy_dir(&dir, &dst)?;
+        // An isolated run gets copies inside the run; a session reads them in place.
+        let dst = match into {
+            Some(into) => {
+                std::fs::create_dir_all(into)?;
+                let dst = into.join(name);
+                copy_dir(&dir, &dst)?;
+                dst
+            }
+            None => dir.clone(),
+        };
         let desc = skill::frontmatter(&std::fs::read_to_string(dir.join(skill::SKILL_MD))?)?
             ["description"]
             .as_str()
@@ -1184,10 +1226,27 @@ fn describe(
     if !commands.is_empty() {
         lines.push(format!("  commands {}", commands.join(", ")));
     }
-    lines.push(format!(
-        "  network  {} (each can receive data from the skill)",
-        network.join(", ")
-    ));
+    if network.iter().any(|h| h == "public") {
+        let others: Vec<&str> = network
+            .iter()
+            .map(String::as_str)
+            .filter(|h| *h != "public" && h.contains(':'))
+            .collect();
+        let also = if others.is_empty() {
+            String::new()
+        } else {
+            format!(", and {}", others.join(", "))
+        };
+        lines.push(format!(
+            "  network  any public host{also} (any host on the internet can receive data from the \
+skill)"
+        ));
+    } else {
+        lines.push(format!(
+            "  network  {} (each can receive data from the skill)",
+            network.join(", ")
+        ));
+    }
     let forge_reads = list("forge").iter().any(|v| v.ends_with(":read"));
     if forge_reads && !forge_token {
         lines.push(

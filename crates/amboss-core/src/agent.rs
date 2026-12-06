@@ -258,7 +258,10 @@ e.g. `ls **`, `mktemp -d`. Never list git, gh, glab, package managers, publishin
 sudo, claude or codex: use the capabilities above (publishing and opening things have none).
 - network: hostnames reached by any means, optionally with :port (default 443); localhost needs a \
 port (localhost:3000). No IP addresses or wildcards. Forge and package registry hosts are added \
-automatically.
+automatically. Only when the skill must read from hosts nobody can list in advance (researching on \
+the web), use `public` instead: every public host on port 443.
+- Services that need the user's login (issue trackers, chat, documentation platforms) are not \
+network hosts: use their MCP tools.
 - mcp: MCP tools as server/tool, no wildcards.
 - Never include secrets, private data, agent configuration or shell startup files (.ssh, .gnupg, \
 .aws, .npmrc, .env*, *.pem, .claude, .codex, .cursor, .agents, .mcp.json, .zshrc, .gitconfig, \

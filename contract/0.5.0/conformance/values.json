@@ -326,6 +326,16 @@
       "value": "tdd@1.3.1",
       "valid": false,
       "why": "version pin, not digest"
+    },
+    {
+      "kind": "network",
+      "value": "public",
+      "valid": true
+    },
+    {
+      "kind": "network",
+      "value": "Public",
+      "valid": false
     }
   ]
 }

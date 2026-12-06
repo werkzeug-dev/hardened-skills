@@ -64,15 +64,20 @@ What the caller provides:
 - **The launch** (`Launch`): program, arguments and environment. amboss returns it wrapped in
   `sandbox-exec`, running in the private copy, with the proxy, private temp and caches, private git
   configuration and `AMBOSS_GATE` set.
-- **A gate hook.** The harness translates each tool call into a `gate::Action` (`Exec`, `Edit`,
-  `Fetch`, `Mcp`, …) and calls `gate::check`, which allows or returns the reason for the agent. The
+- **A gate hook.** The harness translates each tool call into a `gate::Action` (`Read`, `Exec`,
+  `Edit`, `Fetch`, `Search`, `Mcp`, …) and calls `gate::check`, which returns a `Verdict`: allow,
+  ask (sessions only) or deny with the reason for the agent. An agent whose tool calls the harness
+  cannot check (`Agent::checks_tools: false`) is named in the summary. The
   gate makes the grants precise; files, network and credentials are enforced by the sandbox, the
   proxy and the broker whatever the harness does with its answer.
 - **A tools server.** `Running::servers` are MCP servers to register with the agent: `amboss`
   (`outward` for pushes and forge writes, `ask` for skills with `asks: true`) and a stand-in for each
   of the user's MCP servers the skill uses. They are served by `tools::serve` from a binary the
   caller names in `Options::tools`.
-- **The user's MCP servers** (`Options::servers`), for example from an approved toolbox.
+- **The user's MCP servers** (`Options::servers`), for example from an approved toolbox. Services
+  that need the user's login (Linear, Slack, …) reach skills this way, never as a network grant.
+- **Known skills** (`Options::skills`, name → folder), for skills a skill lists; others are looked
+  up next to it. `Prepared::skills()` returns them for the agent's own skill mechanism.
 - **A `Ui`** for the broker: it confirms each outward action and MCP call and puts the skill's
   questions to the user.
 
@@ -85,7 +90,8 @@ What a run does:
   outside the skill's `read` are removed from the clone (and hidden from git).
 - **Sandbox.** The agent and every command it starts run under Seatbelt: writes only in the clone,
   the home directory hidden except the tools they need, network only through an egress proxy that
-  allows the skill's hosts and the agent's.
+  allows the skill's hosts and the agent's. `network: [public]` allows any public host on port 443
+  (and web search) but never localhost.
 - **Outward actions and MCP calls** never run in the sandbox, and the run never holds credentials for
   them. The broker outside the sandbox checks each against the grants and asks the user; pushes are
   checked to contain only commits inside `write`.
@@ -96,7 +102,27 @@ What a run does:
 - **One patch.** New commits and file changes; changes outside `write` are dropped and listed, and
   files the project's `.gitignore` ignores (`target/`, `node_modules/`) are never applied.
 
-`crates/amboss-run/tests/run.rs` drives a whole run with `/bin/sh` as the agent.
+### In the user's session
+
+`context: conversation` skills (grilling, triage, …) need the user, so they run in the user's own
+agent session, **not isolated**, following the contract's conversation mapping. The caller starts one
+agent session per skill:
+
+```rust
+let session = amboss_run::session::Session::new(skill_dir, &agent, options)?; // needs checks_tools
+show(session.summary());
+if let Change::Ask(_) = session.consent() { /* ask the user */ session.agree()?; }
+let env = session.env()?;   // set in the agent session; its tool hook calls gate::check
+for (name, dir) in session.skills() { /* register with the agent's skill mechanism */ }
+```
+
+The gate allows reads inside `read`, asks for edits inside `write` (or allows them when the user chose
+`allow_writes`), asks for commits, outward commands and granted MCP tools (except those the user
+classified read-only), and denies everything outside the grants and every forbidden path. The harness
+asks through its own permission prompt.
+
+`crates/amboss-run/tests/run.rs` drives a whole run with `/bin/sh` as the agent, and a session's
+consent and gate.
 
 Known limits: commits made in the sandbox are unsigned; contents of hidden tracked files stay in the
 clone's git objects (reported as I8); skills it calls run with the caller's grants, not the
