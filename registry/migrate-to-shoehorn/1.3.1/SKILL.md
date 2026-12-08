@@ -1,6 +1,17 @@
 ---
 name: migrate-to-shoehorn
 description: Migrate test files from `as` type assertions to @total-typescript/shoehorn. Use when user mentions shoehorn, wants to replace `as` in tests, or needs partial test data.
+hardened:
+  version: "0.5.0"
+  source: { repo: https://github.com/mattpocock/skills, path: skills/misc/migrate-to-shoehorn, commit: 49dd158d1076134a641b33efb035946536778336, version: "1.3.1", license: MIT }
+  capabilities:
+    write: [$REPO_ROOT/**]
+    run: [project-code, install]
+  files:
+    SKILL.md: "sha256:de4da4c11d924fac79c924b2ee3d2db4a5cb98386eb490a599119463d036ae72"
+    LICENSE: "sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"
+    agents/openai.yaml: "sha256:395c2db852e66a199f1cd07f7ed92d66cb6f0787460c5475926f1a5e778b699d"
+  hardened-by: { tool: amboss@0.1.0, by: claude }
 ---
 
 # Migrate to Shoehorn

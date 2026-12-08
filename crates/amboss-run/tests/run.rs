@@ -60,16 +60,12 @@ fn a_run_stays_in_its_copy_and_comes_back_as_a_patch() {
 
     let skill = root.join("skill");
     std::fs::create_dir_all(&skill).unwrap();
-    std::fs::write(
-        skill.join("SKILL.md"),
+    let skill_md = amboss_core::skill::with_manifest(
         "---\nname: probe\ndescription: Probes the sandbox.\n---\nProbe.\n",
-    )
-    .unwrap();
-    std::fs::write(
-        skill.join("hardened.yaml"),
         "version: \"0.5.0\"\ncapabilities:\n  write: [$REPO_ROOT/src/**]\n  run: [project-code]\nfiles: {}\nhardened-by: { tool: test }\n",
     )
     .unwrap();
+    std::fs::write(skill.join("SKILL.md"), skill_md).unwrap();
     amboss_core::harden::pin(&skill).unwrap();
 
     let opts = Options {
@@ -164,16 +160,12 @@ fn a_conversation_skill_gets_a_session_gate_after_consent() {
     git(&project, &["init", "-q"]);
     let skill = root.join("skill");
     std::fs::create_dir_all(&skill).unwrap();
-    std::fs::write(
-        skill.join("SKILL.md"),
+    let skill_md = amboss_core::skill::with_manifest(
         "---\nname: talk\ndescription: Talks it through.\n---\nTalk.\n",
-    )
-    .unwrap();
-    std::fs::write(
-        skill.join("hardened.yaml"),
         "version: \"0.5.0\"\ncontext: conversation\ncapabilities:\n  read: [$REPO_ROOT/**]\nfiles: {}\nhardened-by: { tool: test }\n",
     )
     .unwrap();
+    std::fs::write(skill.join("SKILL.md"), skill_md).unwrap();
     amboss_core::harden::pin(&skill).unwrap();
 
     let mut agent = Agent {

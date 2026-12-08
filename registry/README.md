@@ -3,15 +3,15 @@
 Hardened skills, one directory per skill and upstream version:
 
 ```
-registry/<skill>/<version>/SKILL.md       original instructions
-registry/<skill>/<version>/hardened.yaml  capabilities, source, and every bundled file pinned by SHA-256
+registry/<skill>/<version>/SKILL.md   original instructions; the `hardened:` frontmatter key holds
+                                     capabilities, source, and every bundled file pinned by SHA-256
 ```
 
 Every entry must validate against [contract/0.5.0](../contract/0.5.0/hardened-skill.schema.json)
 and match its digests (`cargo test --test registry`).
 
 Skills keep their upstream license; each entry carries the upstream `LICENSE`, and `source` in
-`hardened.yaml` records where it came from (repository, path, commit). The repository's AGPL-3.0-or-later covers the tooling and contract, not these files.
+the `hardened:` frontmatter records where it came from (repository, path, commit). The repository's AGPL-3.0-or-later covers the tooling and contract, not these files.
 
 | Skill | Version | Upstream | License | Hardened by |
 |---|---|---|---|---|

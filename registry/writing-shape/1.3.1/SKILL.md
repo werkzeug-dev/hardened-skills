@@ -2,6 +2,18 @@
 name: writing-shape
 description: "Writing, exploit: shape raw material into an article, paragraph by paragraph."
 disable-model-invocation: true
+hardened:
+  version: "0.5.0"
+  context: conversation
+  source: { repo: https://github.com/mattpocock/skills, path: skills/in-progress/writing-shape, commit: 49dd158d1076134a641b33efb035946536778336, version: "1.3.1", license: MIT }
+  capabilities:
+    read: [$WORK_DIR/**]
+    write: [$WORK_DIR/**/*.md]
+  files:
+    SKILL.md: "sha256:f5e6c57bdd85178ace4a260c92f46da6b64ddee18215b461d875739c68976f72"
+    LICENSE: "sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"
+    agents/openai.yaml: "sha256:56de45430e23104ff178415f5ecf7821d51a9cfabd8814b1607ebf39da2ef5cd"
+  hardened-by: { tool: amboss@0.1.0, by: claude }
 ---
 
 <what-to-do>

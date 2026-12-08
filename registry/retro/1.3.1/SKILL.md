@@ -2,6 +2,19 @@
 name: retro
 description: "Conduct a retrospective on a coding session."
 disable-model-invocation: true
+hardened:
+  version: "0.5.0"
+  context: conversation
+  source: { repo: https://github.com/mattpocock/skills, path: skills/engineering/retro, commit: 49dd158d1076134a641b33efb035946536778336, version: "1.3.1", license: MIT }
+  capabilities:
+    read: [$REPO_ROOT/**]
+    git: [read]
+  skills: [writing-for-agents]
+  files:
+    SKILL.md: "sha256:33fbc28568e3146f20fd908b12998bc0ab30aa4f4c87288199a40793efa94696"
+    LICENSE: "sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"
+    agents/openai.yaml: "sha256:cb6fb9d7e6b4be5975f41f6def1dd00a1255bad5d9b02696b124c924a8b8745c"
+  hardened-by: { tool: amboss@0.1.0, by: claude }
 ---
 
 The user has asked for a **retrospective**. You are suggesting improvements to the coding agent's **environment** to improve future runs.

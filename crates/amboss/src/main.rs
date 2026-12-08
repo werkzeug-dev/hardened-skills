@@ -21,7 +21,7 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
-    /// Lint skills. Directories with a `hardened.yaml` are also checked against the contract.
+    /// Lint skills. Hardened skills (with `hardened` frontmatter) are also checked against the contract.
     Lint {
         /// Skill directories or SKILL.md files.
         #[arg(required = true)]
@@ -53,7 +53,7 @@ enum Command {
         #[arg(long, requires = "source_repo")]
         source_license: Option<String>,
     },
-    /// Re-pin file digests in `hardened.yaml` after editing a hardened skill.
+    /// Re-pin file digests in the `hardened` frontmatter after editing a hardened skill.
     ///
     /// Capabilities stay as they are: if the edit changes what the skill needs, update them too.
     Pin {
@@ -156,7 +156,8 @@ fn lint_path(path: &Path) -> Result<bool> {
         clean = false;
         println!("{}:{}: error: {}", file.display(), f.line, f.message);
     }
-    if let Some(dir) = dir.filter(|d| d.join(skill::HARDENED_YAML).exists()) {
+    let hardened = skill::frontmatter(&src).is_ok_and(|fm| fm.get(skill::HARDENED).is_some());
+    if let Some(dir) = dir.filter(|_| hardened) {
         let errors = policy::check_dir(dir)?;
         report(dir, &errors);
         clean &= errors.is_empty();

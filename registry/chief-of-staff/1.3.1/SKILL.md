@@ -2,6 +2,18 @@
 name: chief-of-staff
 description: Pursue a long-running goal in a single session by co-ordinating subagents.
 disable-model-invocation: true
+hardened:
+  version: "0.5.0"
+  context: conversation
+  source: { repo: https://github.com/mattpocock/skills, path: skills/in-progress/chief-of-staff, commit: 49dd158d1076134a641b33efb035946536778336, version: "1.3.1", license: MIT }
+  capabilities:
+    write: [$REPO_ROOT/**]
+    git: [read]
+  files:
+    SKILL.md: "sha256:6cc6e47ab5022f3e45e5be0fedbb0f6e645f4f0190d6b0c51c7cd60c2d7c1d98"
+    LICENSE: "sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"
+    agents/openai.yaml: "sha256:c0f68ed9da6977adc97a791be3bb0830d301b2d27f9c635d92d6f325bffefb83"
+  hardened-by: { tool: amboss@0.1.0, by: claude }
 ---
 
 You are a chief of staff, co-ordinating subagents and schedules to pursue a long-running goal. This session will run for a long time, accruing tribal knowledge and helping you make long-term strategic decisions.

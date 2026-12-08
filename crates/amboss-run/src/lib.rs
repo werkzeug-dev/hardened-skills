@@ -1087,7 +1087,7 @@ fn provide_skills(
             unavailable("does not verify");
             continue;
         };
-        let digest = skill::digest(&std::fs::read(dir.join(skill::HARDENED_YAML))?);
+        let digest = skill::manifest_digest(&dir)?;
         match pin {
             Some(pin) if pin != digest => {
                 unavailable("does not match its pinned digest");

@@ -1,13 +1,33 @@
 # hardened-skills
 
 `amboss` turns ordinary [Agent Skills](https://agentskills.io/specification) into **hardened skills**:
-the skill unchanged plus a `hardened.yaml` that declares everything it may touch and pins every file.
+the skill unchanged plus a `hardened:` block, the last key of its frontmatter, that declares
+everything it may touch and pins every file.
 
 ```
-SKILL.md (any) ──amboss harden──► SKILL.md + hardened.yaml ──amboss-run (in a harness)──► sandboxed run, one reviewed patch
+SKILL.md (any) ──amboss harden──► SKILL.md with hardened: ──amboss-run (in a harness)──► sandboxed run, one reviewed patch
 ```
 
-`SKILL.md` stays a plain Agent Skill, so a hardened skill still installs anywhere skills do
+```markdown
+---
+name: research
+description: Investigate a question against high-trust primary sources …
+hardened:
+  version: "0.5.0"
+  capabilities:
+    read: [$REPO_ROOT/**]
+    write: [$REPO_ROOT/**/*.md]
+    network: [public]
+    web: [search]
+  files:
+    SKILL.md: "sha256:985569f1…"   # this file without the hardened block
+    LICENSE: "sha256:0e7ac423…"
+  hardened-by: { tool: amboss@0.1.0, by: claude }
+---
+```
+
+Harnesses that read skills ignore unknown frontmatter keys, so a hardened skill still installs where
+skills do; upload surfaces that check keys need the block removed first
 ([uploading](#uploading-to-claudeai-or-the-skills-api)).
 
 Contract 0.5.0 covers instruction-only skills (no scripts). See [contract/0.5.0](contract/0.5.0/README.md),
@@ -133,19 +153,21 @@ because their socket is a way out.
 
 ## Uploading to claude.ai or the Skills API
 
-A hardened skill uploads as-is: `hardened.yaml` is just one more file next to `SKILL.md`. The zip's
-top folder must be named after the skill's `name`:
+Uploads accept only the Agent Skills frontmatter keys, so remove the `hardened:` block from the copy
+you upload (from its line up to the closing `---`). The zip's top folder must be named after the
+skill's `name`:
 
 ```bash
 amboss lint registry/triage/1.3.1
 mkdir -p dist && cp -R registry/triage/1.3.1 dist/triage
+sed -i '' '/^hardened:/,/^---$/{/^---$/!d;}' dist/triage/SKILL.md
 (cd dist && zip -r triage.zip triage)
 ```
 
 Two caveats:
 
-- **Nothing is enforced there.** claude.ai and the API run skills in their own sandbox and ignore
-  `hardened.yaml`; you get the reviewed files, not the capabilities. Enforcement needs a harness that
+- **Nothing is enforced there.** claude.ai and the API run skills in their own sandbox, and the
+  uploaded copy has no manifest; you get the reviewed files, not the capabilities. Enforcement needs a harness that
   implements the contract, for example through `amboss-run`.
 - **Claude Code-only frontmatter is rejected.** Uploads allow only `name`, `description`, `license`,
   `compatibility`, `metadata` and `allowed-tools`, and `name` may not contain `claude` or `anthropic`.

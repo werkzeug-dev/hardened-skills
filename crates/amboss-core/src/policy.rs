@@ -185,7 +185,7 @@ pub fn skill_name(entry: &str) -> &str {
     entry.split_once('@').map_or(entry, |(n, _)| n)
 }
 
-/// Errors in a `hardened.yaml` manifest: schema violations plus the contract's other rules.
+/// Errors in a manifest (the `hardened` frontmatter): schema violations plus the contract's other rules.
 /// `name` is the skill's own name, if known.
 #[must_use]
 pub fn check_manifest(manifest: &Value, name: Option<&str>) -> Vec<String> {
@@ -330,26 +330,27 @@ pub fn check_dir(dir: &Path) -> Result<Vec<String>> {
     let src = fs::read_to_string(dir.join(skill::SKILL_MD))
         .with_context(|| format!("reading {}/SKILL.md", dir.display()))?;
     let mut errors = Vec::new();
-    let mut name = None;
-    match skill::frontmatter(&src) {
+    let name = match skill::frontmatter(&src) {
         Ok(fm) => {
-            for key in ["hardened", "allowed-tools"] {
-                if fm.get(key).is_some() {
-                    errors.push(format!("SKILL.md: frontmatter must not contain `{key}`"));
-                }
+            if fm.get("allowed-tools").is_some() {
+                errors.push("SKILL.md: frontmatter must not contain `allowed-tools`".into());
             }
-            name = fm["name"].as_str().map(str::to_owned);
+            if fm.get(skill::HARDENED).is_none() {
+                errors.push(format!(
+                    "not a hardened skill: SKILL.md has no `{}` frontmatter. Harden it first: \
+amboss harden {} --out <dir>",
+                    skill::HARDENED,
+                    dir.display()
+                ));
+                return Ok(errors);
+            }
+            fm["name"].as_str().map(str::to_owned)
         }
-        Err(e) => errors.push(format!("SKILL.md: {e}")),
-    }
-    if !dir.join(skill::HARDENED_YAML).exists() {
-        errors.push(format!(
-            "not a hardened skill: no {}. Harden it first: amboss harden {} --out <dir>",
-            skill::HARDENED_YAML,
-            dir.display()
-        ));
-        return Ok(errors);
-    }
+        Err(e) => {
+            errors.push(format!("SKILL.md: {e}"));
+            return Ok(errors);
+        }
+    };
     let manifest = match skill::manifest(dir) {
         Ok(m) => m,
         Err(e) => {

@@ -45,11 +45,7 @@ fn registry_entries_conform() {
 fn tampering_is_detected() {
     let tmp = tempfile::tempdir().unwrap();
     let src = registry().join("tdd/1.3.1");
-    for rel in skill::bundled_files(&src)
-        .unwrap()
-        .into_iter()
-        .chain([skill::HARDENED_YAML.to_string()])
-    {
+    for rel in skill::bundled_files(&src).unwrap() {
         let dst = tmp.path().join(&rel);
         fs::create_dir_all(dst.parent().unwrap()).unwrap();
         fs::copy(src.join(&rel), dst).unwrap();

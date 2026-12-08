@@ -1,6 +1,19 @@
 ---
 name: code-review
 description: "Review the changes since a fixed point (commit, branch, tag, or merge-base) along two axes: Standards (does the code follow this repo's documented coding standards?) and Spec (does the code match what the originating issue/spec asked for?). Runs both reviews in parallel sub-agents and reports them side by side. Use when the user wants to review a branch, a PR, work-in-progress changes, or asks to \"review since X\"."
+hardened:
+  version: "0.5.0"
+  asks: true
+  source: { repo: https://github.com/mattpocock/skills, path: skills/engineering/code-review, commit: 49dd158d1076134a641b33efb035946536778336, version: "1.3.1", license: MIT }
+  capabilities:
+    read: [$REPO_ROOT/**]
+    git: [read]
+    forge: ["issues:read"]
+  files:
+    SKILL.md: "sha256:09eb147f793e4647949edd32dbad278f0554dfb56e0d46b699cd4c2c55bf0357"
+    LICENSE: "sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"
+    agents/openai.yaml: "sha256:8229ca854e11dc8e6aef2131ee03f31fb1561cf905fab9ccc325180cf3331352"
+  hardened-by: { tool: amboss@0.1.0, by: claude }
 ---
 
 Two-axis review of the diff between `HEAD` and a fixed point the user supplies:

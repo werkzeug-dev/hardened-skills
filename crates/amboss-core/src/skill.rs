@@ -10,10 +10,11 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 pub const SKILL_MD: &str = "SKILL.md";
-/// The manifest next to SKILL.md; everything else in the directory is pinned by it.
-pub const HARDENED_YAML: &str = "hardened.yaml";
-/// Optional detached signature over the manifest (a Sigstore bundle). Not pinned.
-pub const SIGNATURE: &str = "hardened.yaml.sigstore.json";
+/// The frontmatter key holding the manifest. It is the last key, so its text runs from its line to
+/// the closing `---`.
+pub const HARDENED: &str = "hardened";
+/// Optional detached signature over the manifest's text (a Sigstore bundle). Not pinned.
+pub const SIGNATURE: &str = "hardened.sigstore.json";
 
 /// Split a SKILL.md into (frontmatter YAML, body).
 pub fn split(src: &str) -> Result<(&str, &str)> {
@@ -43,26 +44,93 @@ pub fn frontmatter(src: &str) -> Result<Value> {
     Ok(value)
 }
 
-/// Parse the skill's `hardened.yaml` (key order preserved).
-pub fn manifest(dir: &Path) -> Result<Value> {
-    let path = dir.join(HARDENED_YAML);
-    parse_manifest(
-        &fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?,
-    )
+/// Byte range of the `hardened:` block in a SKILL.md: from its line to the closing `---`.
+/// `None` when the frontmatter has no `hardened` key.
+pub fn manifest_range(src: &str) -> Result<Option<std::ops::Range<usize>>> {
+    let (yaml, _) = split(src)?;
+    let close = 4 + yaml.len() + usize::from(!yaml.is_empty());
+    let mut offset = 4;
+    let mut start = None;
+    for line in yaml.split_inclusive('\n') {
+        let top_level = !line.trim().is_empty() && !line.starts_with([' ', '\t', '#']);
+        if start.is_some() && top_level {
+            bail!("SKILL.md: `{HARDENED}` must be the last frontmatter key");
+        }
+        if top_level
+            && line
+                .strip_prefix(HARDENED)
+                .is_some_and(|r| r.starts_with(':'))
+        {
+            start = Some(offset);
+        }
+        offset += line.len();
+    }
+    Ok(start.map(|s| s..close))
 }
 
-/// Parse `hardened.yaml` contents: YAML 1.2, JSON-compatible subset only (no anchors, aliases,
-/// tags or duplicate keys).
+/// The manifest's exact text (`hardened:` and its indented lines), whose digest consent and
+/// signatures bind.
+pub fn manifest_text(dir: &Path) -> Result<String> {
+    let src = fs::read_to_string(dir.join(SKILL_MD))
+        .with_context(|| format!("reading {}/{SKILL_MD}", dir.display()))?;
+    let Some(range) = manifest_range(&src)? else {
+        bail!("SKILL.md has no `{HARDENED}` frontmatter: not a hardened skill");
+    };
+    Ok(src[range].to_string())
+}
+
+/// SKILL.md without its manifest: what `files` pins for SKILL.md.
+pub fn without_manifest(src: &str) -> Result<String> {
+    Ok(match manifest_range(src)? {
+        Some(r) => [&src[..r.start], &src[r.end..]].concat(),
+        None => src.to_string(),
+    })
+}
+
+/// SKILL.md with `manifest` (the value of `hardened`) added as the last frontmatter key.
+pub fn with_manifest(src: &str, manifest: &str) -> Result<String> {
+    let (yaml, _) = split(src)?;
+    let close = 4 + yaml.len() + usize::from(!yaml.is_empty());
+    let block: String = manifest
+        .lines()
+        .map(|l| {
+            if l.is_empty() {
+                "\n".to_string()
+            } else {
+                format!("  {l}\n")
+            }
+        })
+        .collect();
+    Ok(format!(
+        "{}{HARDENED}:\n{block}{}",
+        &src[..close],
+        &src[close..]
+    ))
+}
+
+/// `sha256:<hex>` of the manifest's text.
+pub fn manifest_digest(dir: &Path) -> Result<String> {
+    Ok(digest(manifest_text(dir)?.as_bytes()))
+}
+
+/// The skill's manifest (the value of `hardened`, key order preserved).
+pub fn manifest(dir: &Path) -> Result<Value> {
+    let mut v = parse_manifest(&manifest_text(dir)?)?;
+    Ok(v[HARDENED].take())
+}
+
+/// Parse manifest YAML: YAML 1.2, JSON-compatible subset only (no anchors, aliases, tags or
+/// duplicate keys).
 pub fn parse_manifest(src: &str) -> Result<Value> {
     if let Some((line, what)) = yaml_extras(src) {
-        bail!("hardened.yaml:{line}: {what} are not allowed; write plain YAML");
+        bail!("manifest line {line}: {what} are not allowed; write plain YAML");
     }
     // Parsing into a YAML value rejects duplicate keys.
     let yaml: yaml_serde::Value =
-        yaml_serde::from_str(src).context("hardened.yaml is not valid YAML")?;
-    let value = serde_json::to_value(yaml).context("hardened.yaml is not plain data")?;
+        yaml_serde::from_str(src).context("the manifest is not valid YAML")?;
+    let value = serde_json::to_value(yaml).context("the manifest is not plain data")?;
     if !value.is_object() {
-        bail!("hardened.yaml must be a mapping");
+        bail!("the manifest must be a mapping");
     }
     Ok(value)
 }
@@ -103,7 +171,7 @@ pub fn render(frontmatter: &Value, body: &str) -> Result<String> {
     Ok(format!("---\n{yaml}---\n{body}"))
 }
 
-/// Every file of the skill except hardened.yaml and its signature, as sorted `/`-separated relative paths. Skips `.git`.
+/// Every file of the skill except the signature, as sorted `/`-separated relative paths. Skips `.git`.
 pub fn bundled_files(dir: &Path) -> Result<Vec<String>> {
     fn walk(root: &Path, dir: &Path, out: &mut Vec<String>) -> Result<()> {
         for entry in fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))? {
@@ -120,7 +188,7 @@ pub fn bundled_files(dir: &Path) -> Result<Vec<String>> {
                 continue;
             }
             let rel = rel_path(root, &path);
-            if rel != HARDENED_YAML && rel != SIGNATURE {
+            if rel != SIGNATURE {
                 out.push(rel);
             }
         }
@@ -153,12 +221,17 @@ pub fn digest(bytes: &[u8]) -> String {
         })
 }
 
-/// Digest of every bundled file, keyed by relative path.
+/// Digest of every bundled file, keyed by relative path; SKILL.md without its manifest.
 pub fn digests(dir: &Path) -> Result<BTreeMap<String, String>> {
     bundled_files(dir)?
         .into_iter()
         .map(|rel| {
-            let bytes = fs::read(dir.join(&rel)).with_context(|| format!("reading {rel}"))?;
+            let mut bytes = fs::read(dir.join(&rel)).with_context(|| format!("reading {rel}"))?;
+            if rel == SKILL_MD
+                && let Ok(src) = std::str::from_utf8(&bytes)
+            {
+                bytes = without_manifest(src)?.into_bytes();
+            }
             Ok((rel, digest(&bytes)))
         })
         .collect()
@@ -244,6 +317,26 @@ mod tests {
         assert_eq!(render(&fm, body).unwrap(), src);
         assert!(split("no frontmatter").is_err());
         assert!(split("---\nname: a\n").is_err());
+    }
+
+    #[test]
+    fn the_manifest_is_the_last_frontmatter_key() {
+        let plain = "---\nname: a\ndescription: b\n---\n# Body\n";
+        let hardened =
+            with_manifest(plain, "version: \"0.5.0\"\nfiles: { SKILL.md: x }\n").unwrap();
+        assert_eq!(
+            hardened,
+            "---\nname: a\ndescription: b\nhardened:\n  version: \"0.5.0\"\n  files: { SKILL.md: x }\n---\n# Body\n"
+        );
+        let range = manifest_range(&hardened).unwrap().unwrap();
+        assert!(hardened[range].starts_with("hardened:\n"));
+        assert_eq!(without_manifest(&hardened).unwrap(), plain);
+        assert_eq!(
+            frontmatter(&hardened).unwrap()["hardened"]["version"],
+            "0.5.0"
+        );
+        assert!(manifest_range("---\nhardened:\n  a: 1\nname: a\n---\n").is_err());
+        assert_eq!(manifest_range(plain).unwrap(), None);
     }
 
     #[test]

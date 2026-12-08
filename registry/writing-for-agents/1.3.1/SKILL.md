@@ -1,6 +1,18 @@
 ---
 name: writing-for-agents
 description: Writing documents for agents. Use when creating or editing skills, or modifying AGENTS.md or CLAUDE.md.
+hardened:
+  version: "0.5.0"
+  source: { repo: https://github.com/mattpocock/skills, path: skills/productivity/writing-for-agents, commit: 49dd158d1076134a641b33efb035946536778336, version: "1.3.1", license: MIT }
+  capabilities:
+    read: [$REPO_ROOT/**]
+    write: [$REPO_ROOT/**/AGENTS.md, $REPO_ROOT/**/CLAUDE.md, $REPO_ROOT/skills/**, $REPO_ROOT/skills/**/SKILL.md]
+  files:
+    SKILL.md: "sha256:551adca942227b44192edba88acd4e8db911f0121ce58ad16944ccf6a896a74a"
+    LICENSE: "sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"
+    SKILL-MECHANICS.md: "sha256:c768e6307c7c10728c401c213f2c4ba71c542127eeb7ad2956aabd15a0fa0059"
+    agents/openai.yaml: "sha256:eacb24b2a618cfb81dacb0416f4fdd75ddf3a8060f8ddb99aae1b1e301907e4b"
+  hardened-by: { tool: amboss@0.1.0, by: claude }
 ---
 
 Reference for writing any document an agent consumes: a skill, an `AGENTS.md` / `CLAUDE.md`, a doc reached by a pointer. The packaging differs; the writing does not: the same levers make each one predictable, since the agent takes the same _process_ every run rather than producing the same output.

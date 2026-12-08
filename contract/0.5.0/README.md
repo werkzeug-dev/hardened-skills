@@ -3,8 +3,8 @@
 **Status: draft.** Not published; `amboss` implements it. Published versions are immutable; this one may
 change until it is published.
 
-A hardened skill is an [Agent Skill](https://agentskills.io/specification) plus a manifest,
-`hardened.yaml`, that declares what the skill needs and pins every file. A **harness** (the program
+A hardened skill is an [Agent Skill](https://agentskills.io/specification) whose frontmatter
+carries a manifest, `hardened`, that declares what the skill needs and pins every file. A **harness** (the program
 that runs agents: Claude Code, Codex, an IDE, a cloud sandbox) reads the manifest, asks the user for
 consent once, enforces what it can, and says plainly what it cannot.
 
@@ -47,8 +47,10 @@ when, and only when, they appear in all capitals.
 
 ## Terms
 
-- **Skill directory**: a directory holding `SKILL.md`, `hardened.yaml` and the skill's other files.
-- **Manifest**: the `hardened.yaml` file. Its **manifest digest** is the SHA-256 of its exact bytes.
+- **Skill directory**: a directory holding `SKILL.md` and the skill's other files.
+- **Manifest**: the value of the `hardened` frontmatter key in `SKILL.md`. The **manifest text** is
+  the exact bytes from the start of the `hardened:` line to the closing `---` line (excluded); the
+  **manifest digest** is the SHA-256 of the manifest text.
 - **Harness**: the program that loads skills and runs the agent that follows them.
 - **Run**: one use of a skill on one task.
 - **Grant**: a capability with its placeholders resolved to concrete paths and hosts.
@@ -61,13 +63,18 @@ when, and only when, they appear in all capitals.
 
 ```
 tdd/
-├── SKILL.md        # a plain Agent Skill, never changed by hardening
-├── hardened.yaml   # the manifest
+├── SKILL.md        # the Agent Skill, with the manifest as its last frontmatter key
 └── tests.md
 ```
 
-- `SKILL.md` MUST be a valid Agent Skill. Its frontmatter MUST NOT contain `hardened` or
-  `allowed-tools`: hardened skills pre-approve nothing.
+- `SKILL.md` MUST be a valid Agent Skill apart from the `hardened` key. Its frontmatter MUST NOT
+  contain `allowed-tools`: hardened skills pre-approve nothing.
+- `hardened` MUST be the last frontmatter key and MUST be written in block style: its line starts
+  with `hardened:` at column 0 and every following frontmatter line up to `---` is indented, blank,
+  or a comment. Removing the manifest text gives back the skill as it was before hardening.
+- Upload surfaces that accept only the Agent Skills frontmatter keys (claude.ai, the Skills API)
+  reject a hardened `SKILL.md`. Tools MAY export a copy without the manifest text for them; the
+  copy is no longer a hardened skill.
 - The directory name SHOULD equal the skill's `name`.
 - 0.5.0 covers **instruction-only skills**. A harness MUST refuse a skill that contains executable
   code: files under `scripts/`, files with a shebang, native or WASM binaries, files with the
@@ -75,26 +82,32 @@ tdd/
 
 ## Manifest
 
-```yaml
-# hardened.yaml
-version: "0.5.0"
-context: isolated            # isolated (default) | conversation
-asks: true                   # may ask the user questions during an isolated run (default false)
-source:
-  repo: https://github.com/mattpocock/skills
-  path: skills/engineering/tdd
-  commit: 0123456789abcdef0123456789abcdef01234567
-  license: MIT
-capabilities:
-  write: [$REPO_ROOT/**]
-  run: [project-code]
-rationale:
-  run: runs the project's test suite
-skills: [codebase-design]
-files:
-  SKILL.md: "sha256:…"
-  tests.md: "sha256:…"
-hardened-by: { tool: amboss@0.3.0 }
+```markdown
+---
+name: tdd
+description: Test-driven development. Use when the user wants to build features or fix bugs test-first.
+hardened:
+  version: "0.5.0"
+  context: isolated            # isolated (default) | conversation
+  asks: true                   # may ask the user questions during an isolated run (default false)
+  source:
+    repo: https://github.com/mattpocock/skills
+    path: skills/engineering/tdd
+    commit: 0123456789abcdef0123456789abcdef01234567
+    license: MIT
+  capabilities:
+    write: [$REPO_ROOT/**]
+    run: [project-code]
+  rationale:
+    run: runs the project's test suite
+  skills: [codebase-design]
+  files:
+    SKILL.md: "sha256:…"       # SKILL.md without the manifest text
+    tests.md: "sha256:…"
+  hardened-by: { tool: amboss@0.3.0 }
+---
+# Test-Driven Development
+…
 ```
 
 | Field | Required | Meaning |
@@ -106,12 +119,12 @@ hardened-by: { tool: amboss@0.3.0 }
 | `capabilities` | yes | what the skill needs ([Capabilities](#capabilities)); `{}` means read nothing, change nothing |
 | `rationale` | no | map from a capability field name to one sentence explaining why. Shown to the user, never binding |
 | `skills` | no | skills this skill invokes or reads ([Skills](#skills)) |
-| `files` | yes | SHA-256 of every file in the skill directory except `hardened.yaml`; MUST include `SKILL.md` |
+| `files` | yes | SHA-256 of every file in the skill directory; MUST include `SKILL.md`, digested without the manifest text |
 | `hardened-by` | yes | `tool` (string) and optional `by` (string): who produced the manifest. Informational; never trusted |
 
 ### Parsing
 
-- The manifest MUST be YAML 1.2 using only the JSON-compatible subset: no anchors, aliases, tags or
+- The manifest text MUST be YAML 1.2 using only the JSON-compatible subset: no anchors, aliases, tags or
   duplicate keys. A harness MUST refuse a manifest that violates this.
 - [hardened-skill.schema.json](hardened-skill.schema.json) fixes the
   shape. Rules the schema cannot express are normative in this document and covered by the
@@ -122,8 +135,10 @@ hardened-by: { tool: amboss@0.3.0 }
 - Keys are paths relative to the skill directory, `/`-separated, in Unicode NFC, with no empty, `.`
   or `..` segments and no leading `/`.
 - Keys MUST be unique when compared case-insensitively.
-- The set of keys MUST equal the set of files in the directory (excluding `hardened.yaml`, `.git`
-  and the signature file). Symlinks are not allowed.
+- The set of keys MUST equal the set of files in the directory (excluding `.git` and the signature
+  file).
+- The digest of `SKILL.md` is taken over its bytes with the manifest text removed, so the manifest
+  can pin the file that holds it. Symlinks are not allowed.
 - A harness MUST verify every digest before the skill is offered to an agent, and MUST refuse the
   skill on any mismatch, missing file or extra file.
 
@@ -343,8 +358,8 @@ MUST prevent it.
 - **Identity.** A skill's identity is `source.repo` + `source.path` when `source` is present, and
   otherwise its `name` within the channel it was installed from. Two skills with the same name and
   different identities are different skills.
-- **Signatures.** A skill MAY carry a detached signature over the manifest bytes in
-  `hardened.yaml.sigstore.json`, a [Sigstore bundle](https://docs.sigstore.dev/about/bundle/). A
+- **Signatures.** A skill MAY carry a detached signature over the manifest text in
+  `hardened.sigstore.json`, a [Sigstore bundle](https://docs.sigstore.dev/about/bundle/). A
   harness that verifies it MUST show the verified signer identity at consent. A harness MUST show
   unsigned skills as unsigned.
 - **Revocation.** A channel (registry, marketplace) MAY publish a list of revoked manifest digests.
@@ -538,6 +553,10 @@ Rules:
 
 ## Changes from 0.4.0
 
+- **Breaking:** the manifest moves back into `SKILL.md`, as the last frontmatter key `hardened`, so a
+  hardened skill is one file plus its references. `files.SKILL.md` digests `SKILL.md` without the
+  manifest text; the manifest digest and signatures cover the manifest text. Hardened skills no
+  longer upload as-is to surfaces that reject unknown frontmatter keys.
 - New `network: public` for skills whose hosts cannot be known in advance.
 - New `web: search` for searches run outside the sandbox; tools are named by what they do, never by
   a harness's tool name ([Abstract actions](#abstract-actions)).

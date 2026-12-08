@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/werkzeug-dev/hardened-skills/contract/0.5.0/hardened-skill.schema.json",
-  "title": "hardened.yaml (contract 0.5.0, draft)",
-  "description": "Manifest of a hardened Agent Skill. Normative rules the schema cannot express (strict YAML, forbidden targets, resolved-path checks, files matching the directory) are in README.md and covered by conformance/.",
+  "title": "hardened (SKILL.md frontmatter, contract 0.5.0, draft)",
+  "description": "Manifest of a hardened Agent Skill: the value of the last frontmatter key `hardened` in SKILL.md.",
   "type": "object",
   "required": [
     "version",
@@ -415,7 +415,7 @@
       ]
     },
     "files": {
-      "description": "SHA-256 of every file except hardened.yaml, keyed by relative path; SKILL.md included.",
+      "description": "SHA-256 of every file, keyed by relative path; SKILL.md included, digested without the manifest text.",
       "type": "object",
       "required": [
         "SKILL.md"

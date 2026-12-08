@@ -2,6 +2,18 @@
 name: writing-beats
 description: Writing, exploit; assemble raw material into a journey of beats, grounding each term before a beat leans on it.
 disable-model-invocation: true
+hardened:
+  version: "0.5.0"
+  context: conversation
+  source: { repo: https://github.com/mattpocock/skills, path: skills/in-progress/writing-beats, commit: 49dd158d1076134a641b33efb035946536778336, version: "1.3.1", license: MIT }
+  capabilities:
+    read: [$WORK_DIR/**]
+    write: [$WORK_DIR/**/*.md]
+  files:
+    SKILL.md: "sha256:a96abafa2372eede8267d770138b322d6125da8adaa7ccf0a5e08e4ee13ee71e"
+    LICENSE: "sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"
+    agents/openai.yaml: "sha256:ddaef01da61d8e3c5f482c4403033c20cf5823f08a1dbf1d4c871670831d01e2"
+  hardened-by: { tool: amboss@0.1.0, by: claude }
 ---
 
 <what-to-do>

@@ -3,6 +3,22 @@ name: teach
 description: Teach the user a new skill or concept, within this workspace.
 disable-model-invocation: true
 argument-hint: "What would you like to learn about?"
+hardened:
+  version: "0.5.0"
+  context: conversation
+  source: { repo: https://github.com/mattpocock/skills, path: skills/productivity/teach, commit: 49dd158d1076134a641b33efb035946536778336, version: "1.3.1", license: MIT }
+  capabilities:
+    write: [$WORK_DIR/**]
+    commands: [open *, xdg-open *]
+  files:
+    SKILL.md: "sha256:550482c2d674b085c9043b87bfdc14a8f2ec453c736119e7fcbb1e9332bffeba"
+    GLOSSARY-FORMAT.md: "sha256:9b99859ec28437668130d8f2ce5a342938970f8a1ed4fd38c3eab4f4b5fff210"
+    LEARNING-RECORD-FORMAT.md: "sha256:701fa34b6748aa89e6c960ffb815257f481a7d77fb2900f9028f7edf3fdd6052"
+    LICENSE: "sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"
+    MISSION-FORMAT.md: "sha256:8cacbb3c0644d3ae0ea4965564797099401a6930a23f7cf462918576587f2418"
+    RESOURCES-FORMAT.md: "sha256:e9cacf34026e11a8d1c8f9de88abe5bcbf654f4ebdb25cae8c0de0d5f48f44ec"
+    agents/openai.yaml: "sha256:5856f3ae8aec742f1499c640aecdd5f1d6af5fa210a7c6ec794de8263a6f733f"
+  hardened-by: { tool: amboss@0.1.0, by: claude }
 ---
 
 The user has asked you to teach them something. This is a stateful request - they intend to learn the topic over multiple sessions.

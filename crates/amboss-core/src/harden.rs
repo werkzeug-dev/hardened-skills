@@ -52,7 +52,7 @@ pub fn harden(src: &Path, out: &Path, opts: &Options) -> Result<Report> {
     }
 
     let original = skill::frontmatter(&skill_md)?;
-    if original.get("hardened").is_some() || src.join(skill::HARDENED_YAML).exists() {
+    if original.get(skill::HARDENED).is_some() {
         bail!("skill is already hardened");
     }
     let out_skill_md = without_allowed_tools(&original, &skill_md)?;
@@ -118,7 +118,7 @@ pub fn harden(src: &Path, out: &Path, opts: &Options) -> Result<Report> {
     }
     if !errors.is_empty() {
         bail!(
-            "hardened.yaml violates the contract:\n  {}",
+            "the manifest violates the contract:\n  {}",
             errors.join("\n  ")
         );
     }
@@ -140,8 +140,8 @@ pub fn harden(src: &Path, out: &Path, opts: &Options) -> Result<Report> {
     Ok(report)
 }
 
-/// Re-pin `files` in the hardened skill's `hardened.yaml` to the files on disk, keeping the rest
-/// of the manifest as written. Returns the changes (`+ added`, `~ changed`, `- removed`).
+/// Re-pin `files` in the hardened skill's manifest to the files on disk, keeping the rest of the
+/// manifest as written. Returns the changes (`+ added`, `~ changed`, `- removed`).
 pub fn pin(dir: &Path) -> Result<Vec<String>> {
     let manifest = skill::manifest(dir)?;
     let digests = skill::digests(dir)?;
@@ -163,9 +163,10 @@ pub fn pin(dir: &Path) -> Result<Vec<String>> {
     if changes.is_empty() {
         return Ok(changes);
     }
-    let path = dir.join(skill::HARDENED_YAML);
-    let src = fs::read_to_string(&path)?;
-    let mut block = String::from("files:\n");
+    let path = dir.join(skill::SKILL_MD);
+    let skill_md = fs::read_to_string(&path)?;
+    let range = skill::manifest_range(&skill_md)?.context("SKILL.md has no manifest")?;
+    let mut block = String::from("  files:\n");
     // SKILL.md first, as harden writes it.
     let ordered = digests
         .iter()
@@ -173,22 +174,27 @@ pub fn pin(dir: &Path) -> Result<Vec<String>> {
         .chain(digests.iter().filter(|(rel, _)| *rel != skill::SKILL_MD));
     for (rel, d) in ordered {
         let key = yaml_serde::to_string(&json!(rel))?;
-        let _ = writeln!(block, "  {}: \"{d}\"", key.trim_end());
+        let _ = writeln!(block, "    {}: \"{d}\"", key.trim_end());
     }
-    let lines: Vec<&str> = src.split_inclusive('\n').collect();
+    // `files:` is a manifest key, indented by two; its entries end at the next such key.
+    let text = &skill_md[range.clone()];
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
     let start = lines
         .iter()
-        .position(|l| l.starts_with("files:"))
-        .context("hardened.yaml has no top-level `files:`")?;
+        .position(|l| l.starts_with("  files:"))
+        .context("the manifest has no `files:`")?;
     let end = lines[start + 1..]
         .iter()
-        .position(|l| !l.trim().is_empty() && !l.starts_with([' ', '\t', '#']))
+        .position(|l| {
+            !l.trim().is_empty() && !l.starts_with("   ") && !l.trim_start().starts_with('#')
+        })
         .map_or(lines.len(), |i| start + 1 + i);
-    let updated = [lines[..start].concat(), block, lines[end..].concat()].concat();
+    let text = [lines[..start].concat(), block, lines[end..].concat()].concat();
+    let updated = [&skill_md[..range.start], &text, &skill_md[range.end..]].concat();
 
     let mut expected = manifest;
     expected["files"] = json!(digests);
-    if skill::parse_manifest(&updated)? != expected {
+    if skill::parse_manifest(&text)?[skill::HARDENED] != expected {
         bail!(
             "could not update `files` in place; edit {} by hand",
             path.display()
@@ -210,7 +216,7 @@ fn without_allowed_tools(frontmatter: &Value, skill_md: &str) -> Result<String> 
     }
 }
 
-/// The `hardened.yaml` manifest.
+/// The manifest (the value of `hardened` in SKILL.md's frontmatter).
 fn assemble(
     proposal: &agent::Proposal,
     digests: &std::collections::BTreeMap<String, String>,
@@ -266,8 +272,10 @@ fn write_out(
         fs::copy(src.join(rel), &dst).with_context(|| format!("copying {rel}"))?;
     }
     fs::create_dir_all(out)?;
-    fs::write(out.join(skill::SKILL_MD), skill_md)?;
-    fs::write(out.join(skill::HARDENED_YAML), manifest)?;
+    fs::write(
+        out.join(skill::SKILL_MD),
+        skill::with_manifest(skill_md, manifest)?,
+    )?;
     Ok(())
 }
 
@@ -484,7 +492,8 @@ mod tests {
         let original = "---\nname: demo\ndescription: 'Quoted: kept as is.'\nmetadata:\n  team: x\n---\n# Demo\n";
         fs::write(src.join("SKILL.md"), original).unwrap();
         harden(&src, &out, &Options::default()).unwrap();
-        assert_eq!(fs::read_to_string(out.join("SKILL.md")).unwrap(), original);
+        let hardened = fs::read_to_string(out.join("SKILL.md")).unwrap();
+        assert_eq!(skill::without_manifest(&hardened).unwrap(), original);
         assert_eq!(
             skill::manifest(&out).unwrap()["files"]["SKILL.md"],
             skill::digest(original.as_bytes())
@@ -505,24 +514,22 @@ mod tests {
         .unwrap();
         fs::write(src.join("old.md"), "old").unwrap();
         harden(&src, &out, &Options::default()).unwrap();
-        let manifest = out.join(skill::HARDENED_YAML);
-        let flow = fs::read_to_string(&manifest).unwrap().replace(
-            "capabilities: {}",
-            "capabilities: { read: [$REPO_ROOT/docs/**] }",
-        );
-        fs::write(&manifest, format!("# reviewed\n{flow}")).unwrap();
-
-        fs::write(
-            out.join("SKILL.md"),
-            "---\nname: demo\ndescription: e\n---\n",
-        )
-        .unwrap();
+        let manifest = out.join(skill::SKILL_MD);
+        let edited = fs::read_to_string(&manifest)
+            .unwrap()
+            .replace(
+                "capabilities: {}",
+                "capabilities: { read: [$REPO_ROOT/docs/**] }",
+            )
+            .replace("hardened:\n", "hardened:\n  # reviewed\n")
+            .replace("description: d", "description: e");
+        fs::write(&manifest, edited).unwrap();
         fs::remove_file(out.join("old.md")).unwrap();
         fs::write(out.join("new.md"), "new").unwrap();
         assert_eq!(pin(&out).unwrap(), ["~ SKILL.md", "+ new.md", "- old.md"]);
         assert!(policy::check_dir(&out).unwrap().is_empty());
         let text = fs::read_to_string(&manifest).unwrap();
-        assert!(text.starts_with("# reviewed\n"));
+        assert!(text.contains("hardened:\n  # reviewed\n"));
         assert!(text.contains("capabilities: { read: [$REPO_ROOT/docs/**] }"));
         assert!(pin(&out).unwrap().is_empty());
     }

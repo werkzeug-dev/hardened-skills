@@ -2,6 +2,25 @@
 name: setup-matt-pocock-skills
 description: "Configure this repo for the engineering skills: set up its issue tracker, triage label vocabulary, and domain doc layout. Run once before first use of the other engineering skills."
 disable-model-invocation: true
+hardened:
+  version: "0.5.0"
+  context: conversation
+  source: { repo: https://github.com/mattpocock/skills, path: skills/engineering/setup-matt-pocock-skills, commit: 49dd158d1076134a641b33efb035946536778336, version: "1.3.1", license: MIT }
+  capabilities:
+    read: [$REPO_ROOT/**]
+    write: [$REPO_ROOT/CLAUDE.md, $REPO_ROOT/AGENTS.md, $REPO_ROOT/docs/agents/**]
+    git: [read]
+    forge: ["issues:read", "issues:write"]
+  files:
+    SKILL.md: "sha256:f148858ffb7f63c03c06fca06e6fdb1d91a35c6b293244b8fdfacd5f4cc028c4"
+    LICENSE: "sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"
+    agents/openai.yaml: "sha256:9527de0110541c45712319025155aeab8dc7d77c6ed6e5e83271bab1851ab939"
+    domain.md: "sha256:593a7042218689f1d24df89df14eaf0a20e19e0d0a7d479a01947ac78f0784b9"
+    issue-tracker-github.md: "sha256:f0653fe106dd8ee7b33be27bd7fe3104b40555896cb45f61997aed20467020c3"
+    issue-tracker-gitlab.md: "sha256:591a9e7057382aaccdfbed3f7ea3f2ad07e0cd29f012d18b82ee4e485fd81e24"
+    issue-tracker-local.md: "sha256:7dcda20a2eb4bdc89b95d1143423c0691309921cadae3132e6424f371030506e"
+    triage-labels.md: "sha256:ae512af838c78b8750471c42cd2b20fa32319553e61d84c9a23d171b40ce14aa"
+  hardened-by: { tool: amboss@0.1.0, by: claude }
 ---
 
 # Setup Matt Pocock's Skills
