@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Consent (README "Consent"): what a harness does before a run, given the consent record and the
 //! skill now. Records are JSON objects with `capabilities`, `context`, `activation`, `asks`, `signer`,
-//! `instructions` (digest of the files), `skills` (name → resolved manifest digest), `roots`
+//! `manifest` (manifest digest), `instructions` (digest of the files), `skills` (name → resolved manifest digest), `roots`
 //! (where placeholders resolved), `enforcement` and `mcp` (server name → the configured server's
 //! command or URL).
 
@@ -42,28 +42,33 @@ pub fn change(before: &Value, after: &Value) -> Change {
             None => "no longer signed".into(),
         });
     }
+    // A server missing from the record was skipped (optional) or new: binding it asks.
     for (server, identity) in after["mcp"].as_object().into_iter().flatten() {
-        if before["mcp"].get(server).is_some_and(|b| b != identity) {
+        if before["mcp"].get(server) != Some(identity) {
             ask.push(format!("the MCP server {server} now runs {identity}"));
         }
     }
     if before["enforcement"] == "isolated" && after["enforcement"] == "not isolated" {
         ask.push("this run is not isolated".into());
     }
+    if before["skills"] != after["skills"] {
+        ask.push("a skill it uses resolves to a different version".into());
+    }
     if !ask.is_empty() {
         return Change::Ask(ask);
     }
-    let mut notify = Vec::new();
-    if before["instructions"] != after["instructions"] {
-        notify.push("its instructions or files changed".to_string());
+    if before["manifest"] == after["manifest"] && before["instructions"] == after["instructions"] {
+        return Change::None;
     }
-    if before["skills"] != after["skills"] {
-        notify.push("a skill it uses resolves to a different version".into());
-    }
-    if notify.is_empty() {
-        Change::None
+    let why = vec!["its manifest, instructions or files changed".to_string()];
+    // Only a verified signature from the consented signer (equal, checked above) lets a changed
+    // manifest through, and only for low risk classes, which grant no scripts, so no executable
+    // file can run. `signer` is null until the harness verifies signatures.
+    let low = matches!(policy::risk_class(after), "read-only" | "local-write");
+    if after["signer"].is_string() && low {
+        Change::Notify(why)
     } else {
-        Change::Notify(notify)
+        Change::Ask(why)
     }
 }
 
@@ -77,7 +82,7 @@ fn widened(before: &Value, after: &Value) -> Vec<String> {
             fields
                 .iter()
                 .flat_map(|f| values(f))
-                .any(|p| glob::matches(&p, value))
+                .any(|p| glob::covers(&p, value))
         };
         match field {
             "read" => paths(&["read", "write"]),
@@ -116,12 +121,21 @@ fn widened(before: &Value, after: &Value) -> Vec<String> {
                 .into_iter()
                 .all(|v| had.contains(&v))
         };
-        let names = |s: &Value| -> Vec<Value> {
+        // Each credential with where it is sent and how it is kept, defaults applied.
+        let creds = |s: &Value| -> Vec<Value> {
             s["credentials"]
                 .as_array()
                 .into_iter()
                 .flatten()
-                .map(|c| c["name"].clone())
+                .map(|c| {
+                    serde_json::json!([
+                        c["name"],
+                        c["host"],
+                        c["header"],
+                        c["secret"] != false,
+                        c["optional"] == true
+                    ])
+                })
                 .collect()
         };
         if old.is_null() {
@@ -131,7 +145,7 @@ fn widened(before: &Value, after: &Value) -> Vec<String> {
             || ["via", "account", "env", "repo"]
                 .iter()
                 .any(|k| old[*k] != service[*k])
-            || !names(service).iter().all(|n| names(old).contains(n))
+            || !creds(service).iter().all(|c| creds(old).contains(c))
         {
             out.push(format!("service {id} changed"));
         }

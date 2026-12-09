@@ -30,9 +30,9 @@ pub const ASK: &str = "ask";
 const BUILTINS: &[&str] = &[
     "cd", "pwd", "echo", "printf", "true", "false", "test", "[", "cat", "ls", "head", "tail", "wc",
     "grep", "rg", "sort", "uniq", "diff", "which", "date", "basename", "dirname", "realpath",
-    "mkdir", "touch", "cp", "mv", "rm", "sed", "awk", "tr", "cut", "jq", "tee", "sleep", "find",
-    "xargs", "env", "nice", "timeout", "nohup", "time", "export", "set", "unset", "read", "local",
-    "return", "exit", "shift", "source", ".", "type",
+    "mkdir", "touch", "cp", "mv", "rm", "awk", "tr", "cut", "jq", "sleep", "find", "xargs", "env",
+    "nice", "timeout", "nohup", "time", "export", "set", "unset", "read", "local", "return",
+    "exit", "shift", "source", ".", "type",
 ];
 
 /// Shell keywords that may start a segment.
@@ -276,32 +276,57 @@ fn summarize(action: &Action) -> String {
     first.chars().take(160).collect()
 }
 
-/// `(host, port)` of an `http(s)://` URL.
+/// `(host, port)` of an `http(s)://` URL. `None` for anything a client could read differently:
+/// backslashes, control characters or spaces, a user part (`user@host`), or a host that is not
+/// a plain DNS name or a bracketed IPv6 address.
 #[must_use]
 pub fn url_authority(url: &str) -> Option<(String, u16)> {
+    if url.contains(|c: char| c == '\\' || c.is_control() || c.is_whitespace()) {
+        return None;
+    }
     let (scheme, rest) = url.split_once("://")?;
-    let authority = rest.split(['/', '?', '#']).next()?;
-    let authority = authority.rsplit('@').next()?;
-    let default = match scheme {
+    let authority = rest.split(['/', '?', '#']).next()?.to_lowercase();
+    let default = match scheme.to_lowercase().as_str() {
         "https" => 443,
         "http" => 80,
         _ => return None,
     };
-    match authority.rsplit_once(':') {
-        Some((host, port)) => Some((host.to_lowercase(), port.parse().ok()?)),
-        None => Some((authority.to_lowercase(), default)),
-    }
+    let (host, port) = match authority.rsplit_once(':') {
+        Some((host, port)) if !port.contains(']') => (host, port.parse().ok()?),
+        _ => (authority.as_str(), default),
+    };
+    let ipv6 = host
+        .strip_prefix('[')
+        .and_then(|h| h.strip_suffix(']'))
+        .is_some_and(|h| {
+            h.chars()
+                .all(|c| c.is_ascii_hexdigit() || c == ':' || c == '.')
+        });
+    let name = !host.is_empty()
+        && host
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-');
+    (ipv6 || name).then(|| (host.to_string(), port))
 }
 
 /// Whether `host:port` is granted: `host` grants port 443, `host:port` that port, `public` every
-/// host on port 443 except the local machine. Addresses are checked when connecting.
+/// public DNS name on port 443: not an IP literal (`127.1` and `0x7f000001` included), a
+/// single label, a name ending in a dot, or `localhost`. Addresses are checked when connecting.
 #[must_use]
 pub fn host_allowed(allowed: &[String], host: &str, port: u16) -> bool {
-    let local = host == "localhost" || host.ends_with(".localhost");
+    let last = host.rsplit('.').next().unwrap_or(host);
+    let literal =
+        host.starts_with('[') || last.chars().all(|c| c.is_ascii_digit()) || last.starts_with("0x");
+    let public = !literal
+        && host.contains('.')
+        && !host.ends_with('.')
+        && !host.starts_with('.')
+        && host != "localhost"
+        && !host.ends_with(".localhost");
     allowed.iter().any(|a| {
         *a == format!("{host}:{port}")
             || (port == 443 && a == host)
-            || (port == 443 && a == "public" && !local)
+            || (port == 443 && a == "public" && public)
     })
 }
 
@@ -313,16 +338,14 @@ fn decide_bash(cfg: &Config, line: &str) -> Decision {
                 "cannot tell what `{seg}` runs (the program is a variable or substitution)"
             ));
         };
-        let words = command::without_assignments(&words);
         // Shell keywords: the command (if any) follows them; `for x in …` only assigns.
-        let words: Vec<String> = match words.first().map(String::as_str) {
+        // Assignments stay: `unwrap` refuses the ones that can start programs.
+        let bare = command::without_assignments(&words);
+        let words: Vec<String> = match bare.first().map(String::as_str) {
             Some("for" | "case" | "select") => continue,
-            Some(k) if KEYWORDS.contains(&k) => words[1..].to_vec(),
+            Some(k) if KEYWORDS.contains(&k) => bare[1..].to_vec(),
             _ => words,
         };
-        if words.is_empty() {
-            continue;
-        }
         let runs = match command::unwrap(&words) {
             Ok(runs) => runs,
             Err(why) => return Decision::Deny(why),
@@ -349,7 +372,12 @@ pub fn decide_argv(cfg: &Config, argv: &[String]) -> Decision {
         return Decision::Allow;
     };
     let program = command::program_name(first);
-    if BUILTINS.contains(&program) || KEYWORDS.contains(&program) {
+    // `sort -o file` writes a file.
+    let writes = program == "sort"
+        && argv[1..].iter().any(|w| {
+            w.starts_with("--o") || (!w.starts_with("--") && w.starts_with('-') && w.contains('o'))
+        });
+    if (BUILTINS.contains(&program) && !writes) || KEYWORDS.contains(&program) {
         return Decision::Allow;
     }
     let line = argv.join(" ");
@@ -463,6 +491,19 @@ mod tests {
         ));
         assert!(matches!(bash(&c, "npm publish"), Decision::Deny(_)));
         assert!(matches!(bash(&c, "python3 -c 'x'"), Decision::Deny(_)));
+        assert!(matches!(
+            bash(&c, "GIT_SSH_COMMAND=x git fetch"),
+            Decision::Deny(_)
+        ));
+        let none = cfg(json!({}));
+        assert_eq!(bash(&none, "sort a | uniq"), Decision::Allow);
+        assert!(matches!(bash(&none, "sort -o b a"), Decision::Deny(_)));
+        assert!(matches!(bash(&none, "sort -ob a"), Decision::Deny(_)));
+        assert!(matches!(
+            bash(&none, "sort --output=b a"),
+            Decision::Deny(_)
+        ));
+        assert!(matches!(bash(&none, "echo x | tee b"), Decision::Deny(_)));
         assert!(matches!(bash(&c, "$cmd"), Decision::Deny(_)));
         assert_eq!(
             bash(&c, "for f in a b; do git log -1 \"$f\"; done"),
@@ -509,6 +550,28 @@ mod tests {
         assert!(host_allowed(&public, "docs.rs", 443));
         assert!(!host_allowed(&public, "docs.rs", 8443));
         assert!(!host_allowed(&public, "localhost", 443));
+        for url in [
+            "https://evil.example\\@docs.rs/",
+            "https://user@docs.rs/",
+            "https://docs.rs%2f@x/",
+            "https://docs.rs\t/",
+        ] {
+            assert_eq!(url_authority(url), None, "{url}");
+        }
+        for url in [
+            "https://127.0.0.1/",
+            "https://169.254.169.254/",
+            "https://127.1/",
+            "https://0x7f000001/",
+            "https://[::1]/",
+            "https://intranet/",
+            "https://localhost./",
+            "https://docs.rs./",
+            "https://app.localhost/",
+        ] {
+            let (host, port) = url_authority(url).unwrap();
+            assert!(!host_allowed(&public, &host, port), "{url}");
+        }
         assert!(matches!(decide(&c, &Action::Search), Decision::Deny(_)));
         let mcp = |server: &str, tool: &str| {
             decide(

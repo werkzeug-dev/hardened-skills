@@ -87,10 +87,8 @@
         "git",
         "push"
       ],
-      "runs": [
-        "git",
-        "push"
-      ]
+      "runs": null,
+      "note": "`GIT_*` variables and assignments before `git` can start other programs"
     },
     {
       "argv": [
@@ -187,6 +185,242 @@
       ],
       "runs": null,
       "note": "privilege change is always refused"
+    },
+    {
+      "argv": [
+        "env",
+        "FOO=1",
+        "nice",
+        "git",
+        "status"
+      ],
+      "runs": null
+    },
+    {
+      "argv": [
+        "sh",
+        "-c",
+        "GIT_SSH_COMMAND=x git fetch"
+      ],
+      "runs": null
+    },
+    {
+      "argv": [
+        "env",
+        "-S",
+        "git push origin main"
+      ],
+      "runs": [
+        "git",
+        "push",
+        "origin",
+        "main"
+      ],
+      "note": "`-S` splits its string into arguments"
+    },
+    {
+      "argv": [
+        "env",
+        "-Sgh pr merge 3"
+      ],
+      "runs": [
+        "gh",
+        "pr",
+        "merge",
+        "3"
+      ]
+    },
+    {
+      "argv": [
+        "env",
+        "--split-string=git push",
+        "origin"
+      ],
+      "runs": [
+        "git",
+        "push",
+        "origin"
+      ]
+    },
+    {
+      "argv": [
+        "env",
+        "-S",
+        "$CMD"
+      ],
+      "runs": null
+    },
+    {
+      "argv": [
+        "env",
+        "-u",
+        "HOME",
+        "git",
+        "push"
+      ],
+      "runs": [
+        "git",
+        "push"
+      ]
+    },
+    {
+      "argv": [
+        "exec",
+        "-a",
+        "ls",
+        "git",
+        "push"
+      ],
+      "runs": [
+        "git",
+        "push"
+      ],
+      "note": "`-a` takes the name to run the program as"
+    },
+    {
+      "argv": [
+        "timeout",
+        "--signal",
+        "KILL",
+        "10",
+        "git",
+        "push"
+      ],
+      "runs": [
+        "git",
+        "push"
+      ]
+    },
+    {
+      "argv": [
+        "xargs",
+        "-n",
+        "1",
+        "-I",
+        "{}",
+        "git",
+        "push"
+      ],
+      "runs": [
+        "git",
+        "push"
+      ]
+    },
+    {
+      "argv": [
+        "stdbuf",
+        "-o",
+        "L",
+        "git",
+        "push"
+      ],
+      "runs": [
+        "git",
+        "push"
+      ]
+    },
+    {
+      "argv": [
+        "time",
+        "-o",
+        "out",
+        "git",
+        "push"
+      ],
+      "runs": [
+        "git",
+        "push"
+      ]
+    },
+    {
+      "argv": [
+        "nice",
+        "--adjustment",
+        "5",
+        "git",
+        "push"
+      ],
+      "runs": [
+        "git",
+        "push"
+      ]
+    },
+    {
+      "argv": [
+        "setsid",
+        "-f",
+        "git",
+        "push"
+      ],
+      "runs": [
+        "git",
+        "push"
+      ]
+    },
+    {
+      "argv": [
+        "caffeinate",
+        "-t",
+        "10",
+        "git",
+        "push"
+      ],
+      "runs": [
+        "git",
+        "push"
+      ]
+    },
+    {
+      "argv": [
+        "busybox",
+        "sh",
+        "-c",
+        "ls"
+      ],
+      "runs": [
+        "ls"
+      ]
+    },
+    {
+      "argv": [
+        "awk",
+        "-fscript.awk",
+        "x"
+      ],
+      "runs": null,
+      "note": "an attached `-f`"
+    },
+    {
+      "argv": [
+        "awk",
+        "-e",
+        "BEGIN{}",
+        "x"
+      ],
+      "runs": null
+    },
+    {
+      "argv": [
+        "python3.12",
+        "-c",
+        "print(1)"
+      ],
+      "runs": null
+    },
+    {
+      "argv": [
+        "python3",
+        "-Ic",
+        "print(1)"
+      ],
+      "runs": null
+    },
+    {
+      "argv": [
+        "node",
+        "--eval=1"
+      ],
+      "runs": null
     }
   ]
 }

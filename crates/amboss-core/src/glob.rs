@@ -9,6 +9,22 @@ pub fn matches(pattern: &str, path: &str) -> bool {
     match_segments(&pat, &segs, false)
 }
 
+/// Whether every path `new` matches is also matched by `old` (consent: a recorded grant covers a
+/// new one). Sound, not complete: `new` is covered if it equals `old`, has no `*` and matches
+/// `old`, or lies under `old`'s literal `<prefix>/**`.
+#[must_use]
+pub fn covers(old: &str, new: &str) -> bool {
+    if old == new || (!new.contains('*') && matches(old, new)) {
+        return true;
+    }
+    old.strip_suffix("/**").is_some_and(|prefix| {
+        !prefix.contains('*')
+            && new
+                .strip_prefix(prefix)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    })
+}
+
 /// Like [`matches`], ignoring ASCII case (forbidden targets, review lists).
 #[must_use]
 pub fn matches_nocase(pattern: &str, path: &str) -> bool {
@@ -59,5 +75,16 @@ mod tests {
         assert!(!matches("*.md", "docs/a.md"));
         assert!(matches_nocase(".env*", ".ENV"));
         assert!(!matches(".env*", ".ENV"));
+    }
+
+    #[test]
+    fn coverage() {
+        assert!(covers("$REPO_ROOT/docs/**", "$REPO_ROOT/docs/adr/**"));
+        assert!(covers("$REPO_ROOT/docs/**", "$REPO_ROOT/docs/*.md"));
+        assert!(covers("docs/*", "docs/a.md"));
+        assert!(!covers("$REPO_ROOT/*", "$REPO_ROOT/**"));
+        assert!(!covers("docs/*", "docs/**"));
+        assert!(!covers("*/SKILL.md", "**/SKILL.md"));
+        assert!(!covers("$REPO_ROOT/docs/**", "$REPO_ROOT/docsx/**"));
     }
 }

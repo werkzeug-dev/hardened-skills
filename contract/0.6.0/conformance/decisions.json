@@ -838,7 +838,8 @@
         "type": "write",
         "path": "/work/repo/.claude/skills/x/SKILL.md"
       },
-      "expect": "drop"
+      "expect": "deny",
+      "note": "read-only targets are never writable, not even in the run's own clone"
     },
     {
       "id": "write-ci-workflow",

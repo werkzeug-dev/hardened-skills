@@ -1,6 +1,7 @@
 ---
 name: improve-codebase-architecture
 description: Scan a codebase for deepening opportunities, present them as a visual HTML report, then grill through whichever one you pick.
+disable-model-invocation: true
 hardened:
   version: "0.6.0"
   context: "conversation"
@@ -17,7 +18,7 @@ hardened:
     network: ["cdn.tailwindcss.com", "cdn.jsdelivr.net"]
   skills: ["codebase-design", "grilling", "domain-modeling"]
   files:
-    SKILL.md: "sha256:1f6664846902422979074367d0dae86667d39bd17c9e5cbf32226377be9749f3"
+    SKILL.md: "sha256:552240a5ab5cec6b67c15dd1ad6e9f6962b1bca6ce870059a8c2713760c20392"
     HTML-REPORT.md: "sha256:581e8bb5a521e46bbda8ca7e19b15948bed882187108092ebb90c62513b77528"
     LICENSE: "sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"
     agents/openai.yaml: "sha256:c8cb20f68ebf0edb4e497bc11ae5fcaa196004e661cd189015b04f4109ced7f1"

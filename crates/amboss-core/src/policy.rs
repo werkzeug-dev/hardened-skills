@@ -22,8 +22,13 @@ const FORBIDDEN_LIST: &str =
     include_str!("../../../contract/0.6.0/conformance/lists/forbidden.json");
 const REVIEW_LIST: &str =
     include_str!("../../../contract/0.6.0/conformance/lists/review-highlight.json");
+const LOCAL_PORTS_LIST: &str =
+    include_str!("../../../contract/0.6.0/conformance/lists/local-ports.json");
 const CODE_LIST: &str =
     include_str!("../../../contract/0.6.0/conformance/lists/code-extensions.json");
+
+/// Only restricts activation, so a hardened skill may keep it (value `true`).
+const DISABLE_MODEL_INVOCATION: &str = "disable-model-invocation";
 
 /// Frontmatter keys a hardened SKILL.md may have.
 pub const FRONTMATTER_KEYS: &[&str] = &[
@@ -32,6 +37,7 @@ pub const FRONTMATTER_KEYS: &[&str] = &[
     "license",
     "compatibility",
     "metadata",
+    DISABLE_MODEL_INVOCATION,
     skill::HARDENED,
 ];
 
@@ -78,6 +84,15 @@ static REVIEW: LazyLock<Vec<String>> = LazyLock::new(|| {
     .iter()
     .flat_map(|k| strings(&v[k]))
     .collect()
+});
+/// Ports a `localhost:<port>` route may never reach.
+static LOCAL_PORTS: LazyLock<Vec<u64>> = LazyLock::new(|| {
+    parse(LOCAL_PORTS_LIST)
+        .as_object()
+        .expect("local ports list")
+        .values()
+        .flat_map(|v| v.as_array().into_iter().flatten().filter_map(Value::as_u64))
+        .collect()
 });
 static CODE_EXTENSIONS: LazyLock<Vec<String>> =
     LazyLock::new(|| strings(&parse(CODE_LIST)["extensions"]));
@@ -362,27 +377,19 @@ git configuration have no capability)"
         }
     }
     for (id, service) in services(caps) {
-        if let Some(cli) = service["via"]["cli"].as_str() {
+        errors.extend(check_service(id, service));
+    }
+    // ponytail: no Unicode normalization crate, so NFC is enforced by allowing ASCII keys only;
+    // accept NFC non-ASCII names once one is a dependency.
+    for rel in manifest["files"]
+        .as_object()
+        .into_iter()
+        .flat_map(|f| f.keys())
+    {
+        if !rel.is_ascii() {
             errors.push(format!(
-                "services.{id}: no vendor profile covers the CLI `{cli}`; cli routes are refused \
-until the conformance suite carries one"
+                "files: {rel}: only ASCII file names are supported (keys must be NFC)"
             ));
-        }
-        if service.get("env").is_some() {
-            errors.push(format!(
-                "services.{id}.env: no vendor profile lists neutral environment names for this route"
-            ));
-        }
-        let route = strings(&service["via"]["http"]);
-        for cred in service["credentials"].as_array().into_iter().flatten() {
-            if let Some(host) = cred["host"]
-                .as_str()
-                .filter(|h| !route.iter().any(|r| r == h))
-            {
-                errors.push(format!(
-                    "services.{id}.credentials: {host} is not a host of the route"
-                ));
-            }
         }
     }
     if let Some(name) = name {
@@ -390,6 +397,54 @@ until the conformance suite carries one"
             if skill_name(&entry) == name {
                 errors.push(format!("skills: {name} lists itself"));
             }
+        }
+    }
+    errors
+}
+
+/// Errors in one service declaration beyond the schema.
+fn check_service(id: &str, service: &Value) -> Vec<String> {
+    let mut errors = Vec::new();
+    if let Some(cli) = service["via"]["cli"].as_str() {
+        errors.push(format!(
+            "services.{id}: no vendor profile covers the CLI `{cli}`; cli routes are refused \
+until the conformance suite carries one"
+        ));
+    }
+    if service.get("env").is_some() {
+        errors.push(format!(
+            "services.{id}.env: no vendor profile lists neutral environment names for this route"
+        ));
+    }
+    let route = strings(&service["via"]["http"]);
+    let mcp = service["via"]["mcp"].as_str().and_then(|u| {
+        let authority = u.strip_prefix("https://")?.split(['/', '?', '#']).next()?;
+        authority.rsplit('@').next().map(str::to_lowercase)
+    });
+    for host in route.iter().chain(&mcp) {
+        if let Some(port) = host
+            .strip_prefix("localhost:")
+            .and_then(|p| p.parse::<u64>().ok())
+            .filter(|p| LOCAL_PORTS.contains(p))
+        {
+            errors.push(format!(
+                "services.{id}.via: localhost:{port} is a debugger, container runtime, \
+database or device bridge port a local app may never reach"
+            ));
+        }
+    }
+    let mut names = BTreeSet::new();
+    for cred in service["credentials"].as_array().into_iter().flatten() {
+        if let Some(name) = cred["name"].as_str().filter(|n| !names.insert(*n)) {
+            errors.push(format!("services.{id}.credentials: {name} is listed twice"));
+        }
+        if let Some(host) = cred["host"]
+            .as_str()
+            .filter(|h| !route.iter().any(|r| r == h))
+        {
+            errors.push(format!(
+                "services.{id}.credentials: {host} is not a host of the route"
+            ));
         }
     }
     errors
@@ -476,6 +531,14 @@ pre-approve, register and activate nothing)"
                     ));
                 }
             }
+            if fm
+                .get(DISABLE_MODEL_INVOCATION)
+                .is_some_and(|v| *v != Value::Bool(true))
+            {
+                errors.push(format!(
+                    "SKILL.md: `{DISABLE_MODEL_INVOCATION}` may only be `true`"
+                ));
+            }
             if fm.get(skill::HARDENED).is_none() {
                 errors.push(format!(
                     "not a hardened skill: SKILL.md has no `{}` frontmatter. Harden it first: \
@@ -488,7 +551,7 @@ amboss harden {} --out <dir>",
             fm["name"].as_str().map(str::to_owned)
         }
         Err(e) => {
-            errors.push(format!("SKILL.md: {e}"));
+            errors.push(format!("SKILL.md: {e:#}"));
             return Ok(errors);
         }
     };
@@ -501,12 +564,13 @@ amboss harden {} --out <dir>",
     };
     errors.extend(check_manifest(&manifest, name.as_deref()));
     let scripts = has(&manifest["capabilities"], "run", "scripts");
-    errors.extend(
-        skill::find_code(dir)?
-            .into_iter()
-            .filter(|c| !scripts || c.ends_with(skill::NATIVE))
-            .map(|c| format!("contains code without `run: scripts`: {c}")),
-    );
+    for c in skill::find_code(dir)? {
+        if c.ends_with(skill::NATIVE) {
+            errors.push(format!("{c}: never allowed, whatever `run` grants"));
+        } else if !scripts {
+            errors.push(format!("contains code without `run: scripts`: {c}"));
+        }
+    }
 
     let on_disk = skill::digests(dir)?;
     let pinned = manifest["files"].as_object();
@@ -647,6 +711,52 @@ mod tests {
             target_path("$REPO_ROOT/.git/hooks/pre-commit"),
             Some(Target::Hidden)
         );
+    }
+
+    /// A hardened skill `x` in `dir` with extra frontmatter and the given capabilities (YAML).
+    fn harden_in(dir: &Path, frontmatter: &str, caps: &str) {
+        let plain = format!("---\nname: x\ndescription: d\n{frontmatter}---\n");
+        fs::write(dir.join(skill::SKILL_MD), &plain).unwrap();
+        let files = serde_json::to_string(&skill::digests(dir).unwrap()).unwrap();
+        let manifest = format!(
+            "version: \"0.6.0\"\ncapabilities: {caps}\nfiles: {files}\nhardened-by: {{ tool: \"t\" }}\n"
+        );
+        fs::write(
+            dir.join(skill::SKILL_MD),
+            skill::with_manifest(&plain, &manifest).unwrap(),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn binaries_are_refused_whatever_run_grants() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("scripts")).unwrap();
+        fs::write(dir.path().join("scripts/tool"), b"\x7fELF....").unwrap();
+        harden_in(dir.path(), "", "{ run: [\"scripts\"] }");
+        let errors = check_dir(dir.path()).unwrap();
+        assert_eq!(
+            errors,
+            [
+                "scripts/tool is a native, WASM or bytecode binary: never allowed, whatever `run` grants"
+            ]
+        );
+    }
+
+    #[test]
+    fn disable_model_invocation_may_only_be_true() {
+        let dir = tempfile::tempdir().unwrap();
+        harden_in(dir.path(), "disable-model-invocation: true\n", "{}");
+        assert_eq!(check_dir(dir.path()).unwrap(), Vec::<String>::new());
+        harden_in(dir.path(), "disable-model-invocation: false\n", "{}");
+        assert!(check_dir(dir.path()).unwrap()[0].contains("may only be `true`"));
+    }
+
+    #[test]
+    fn files_keys_are_ascii() {
+        let mut m = base();
+        m["files"]["re\u{301}sume\u{301}.md"] = json!(format!("sha256:{}", "0".repeat(64)));
+        assert!(check_manifest(&m, None)[0].contains("only ASCII"));
     }
 
     #[test]

@@ -156,7 +156,12 @@ fn lint_path(path: &Path) -> Result<bool> {
         clean = false;
         println!("{}:{}: error: {}", file.display(), f.line, f.message);
     }
-    let hardened = skill::frontmatter(&src).is_ok_and(|fm| fm.get(skill::HARDENED).is_some());
+    // A manifest whose frontmatter fails the strict parse is still checked, so the error shows.
+    let hardened = skill::frontmatter(&src).is_ok_and(|fm| fm.get(skill::HARDENED).is_some())
+        || skill::split(&src).is_ok_and(|(fm, _)| {
+            fm.lines()
+                .any(|l| l.starts_with("hardened:") || l.starts_with("\"hardened\""))
+        });
     if let Some(dir) = dir.filter(|_| hardened) {
         let errors = policy::check_dir(dir)?;
         report(dir, &errors);

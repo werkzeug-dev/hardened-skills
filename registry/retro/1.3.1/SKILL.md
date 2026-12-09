@@ -1,6 +1,7 @@
 ---
 name: retro
 description: "Conduct a retrospective on a coding session."
+disable-model-invocation: true
 hardened:
   version: "0.6.0"
   context: "conversation"
@@ -13,9 +14,11 @@ hardened:
   capabilities:
     read: ["$REPO_ROOT/**"]
     git: ["read"]
+  rationale:
+    read: "Reads the repository only; session logs on this machine are agent session transcripts, which are out of scope and not granted."
   skills: ["writing-for-agents"]
   files:
-    SKILL.md: "sha256:d39f65cfd1027788ac2ff9e9aa6caa555d9dd2e6e9d3eaea4c28cf493a45cdff"
+    SKILL.md: "sha256:33fbc28568e3146f20fd908b12998bc0ab30aa4f4c87288199a40793efa94696"
     LICENSE: "sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"
     agents/openai.yaml: "sha256:cb6fb9d7e6b4be5975f41f6def1dd00a1255bad5d9b02696b124c924a8b8745c"
   hardened-by: { tool: "amboss@0.1.0", by: "claude" }

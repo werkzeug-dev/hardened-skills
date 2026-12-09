@@ -4,7 +4,7 @@
 //! Reads: denied everywhere except the system, the toolchain, the run directory (clone, skill,
 //! private caches) and what the grants name; forbidden targets stay hidden even there. Metadata
 //! (`stat`) is allowed everywhere so tools can resolve paths; contents and listings are not.
-//! Writes: the run directory, the skill's state, `/dev`.
+//! Writes: the run directory, the skill's state, `/dev`; never read-only targets in the clone.
 //! Network: only the egress proxy, granted `localhost:<port>`s and sockets in the run directory.
 //! Escapes: Launch Services, Apple Events and DNS lookups are unreachable.
 
@@ -106,6 +106,19 @@ pub fn profile(spec: &Spec) -> String {
 
     // Forbidden targets stay hidden under the home directory and in the clone, even inside
     // granted paths. VCS internals in the clone are git's, reached through `git` capabilities.
+    // Read-only targets inside hidden ones (`.claude/skills` in `.claude`) stay readable in the
+    // clone, never writable (below); hidden targets inside them stay hidden, so the clone's
+    // other hidden entries are denied after that carve-out (later rules win).
+    let ws = re(&spec.workspace);
+    let read_only: Vec<String> = policy::read_only_entries()
+        .iter()
+        .map(|e| format!("^{ws}/(.*/)?{}", entry_re(e)))
+        .collect();
+    let in_clone = || {
+        policy::forbidden_entries()
+            .filter(|(e, home_only)| !home_only && !is_vcs(e))
+            .map(|(e, _)| e)
+    };
     p.push_str("(deny file-read* file-write*");
     for (entry, home_only) in policy::forbidden_entries() {
         let anywhere = if home_only { "" } else { "(.*/)?" };
@@ -115,26 +128,23 @@ pub fn profile(spec: &Spec) -> String {
             re(home),
             entry_re(entry)
         );
-        if !home_only && !is_vcs(entry) {
-            let _ = write!(
-                p,
-                " (regex #\"^{}/(.*/)?{}(/|$)\")",
-                re(&spec.workspace),
-                entry_re(entry)
-            );
-        }
     }
-    p.push_str(")\n");
-    // Read-only targets inside hidden ones (`.claude/skills` in `.claude`) stay readable in the
-    // clone; the review drops changes to them.
-    p.push_str("(allow file-read*");
-    for entry in policy::read_only_entries() {
-        let _ = write!(
-            p,
-            " (regex #\"^{}/(.*/)?{}(/|$)\")",
-            re(&spec.workspace),
-            entry_re(entry)
-        );
+    for entry in in_clone().filter(|e| policy::holds_read_only(e)) {
+        let _ = write!(p, " (regex #\"^{ws}/(.*/)?{}(/|$)\")", entry_re(entry));
+    }
+    p.push_str(")\n(allow file-read*");
+    for r in &read_only {
+        let _ = write!(p, " (regex #\"{r}(/|$)\")");
+    }
+    p.push_str(")\n(deny file-read* file-write*");
+    for entry in in_clone() {
+        if policy::holds_read_only(entry) {
+            for r in &read_only {
+                let _ = write!(p, " (regex #\"{r}/(.*/)?{}(/|$)\")", entry_re(entry));
+            }
+        } else {
+            let _ = write!(p, " (regex #\"^{ws}/(.*/)?{}(/|$)\")", entry_re(entry));
+        }
     }
     p.push_str(")\n");
 
@@ -179,6 +189,9 @@ pub fn profile(spec: &Spec) -> String {
     }
     lit(&mut p, &spec.workspace.join(".git/config"));
     sub(&mut p, &spec.workspace.join(".git/hooks"));
+    for r in &read_only {
+        let _ = write!(p, " (regex #\"{r}(/|$)\")");
+    }
     p.push_str(")\n");
     if !agent.hide.is_empty() {
         p.push_str("(deny file-read* file-write*");
@@ -307,6 +320,23 @@ mod tests {
         assert!(p.contains(r#"(global-name "com.apple.SecurityServer")"#));
         assert!(p.contains(r#"(global-name "com.apple.coreservices.launchservicesd")"#));
         assert!(!p.contains("Keychains\")"));
+    }
+
+    #[test]
+    fn read_only_targets_are_readable_not_writable_and_keep_hidden_ones_hidden() {
+        let p = profile(&spec(AgentAccess::default()));
+        let skills = r"^/tmp/run/ws/(.*/)?\.[cC][lL][aA][uU][dD][eE]/[sS][kK][iI][lL][lL][sS]";
+        let claude = r#"^/tmp/run/ws/(.*/)?\.[cC][lL][aA][uU][dD][eE](/|$)")"#;
+        let env = r#"^/tmp/run/ws/(.*/)?\.[eE][nN][vV][^/]*(/|$)")"#;
+        let allow = p.find(&format!("(regex #\"{skills}(/|$)\")")).unwrap();
+        assert!(p[..allow].contains(claude), "`.claude` is hidden first");
+        let rehide = &p[allow..p[allow..].find("(deny file-write*)").unwrap() + allow];
+        assert!(rehide.contains(env), "later rules win in Seatbelt");
+        assert!(rehide.contains(&format!("{skills}/(.*/)?\\.[cC][lL][aA][uU][dD][eE](/|$)")));
+        assert!(!rehide.contains(claude), "`.claude/skills` stays readable");
+        let write = p.find("(allow file-write*").unwrap();
+        let deny = p[write..].find("(deny file-write*").unwrap() + write;
+        assert!(p[deny..].lines().next().unwrap().contains(skills));
     }
 
     #[test]

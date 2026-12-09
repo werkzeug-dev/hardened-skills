@@ -1,6 +1,7 @@
 ---
 name: handoff
 description: Compact the current conversation into a handoff document for another agent to pick up.
+disable-model-invocation: true
 hardened:
   version: "0.6.0"
   context: "conversation"
@@ -13,7 +14,7 @@ hardened:
   capabilities:
     write: ["$TEMP_DIR/handoff-*.md"]
   files:
-    SKILL.md: "sha256:21d8782976232174524a6d45a94d600049ca7cf08eea3a2c636d60ac0d9c6cd5"
+    SKILL.md: "sha256:737379e0b1b8f3394e4e2cda6c936868c76815e581b439de4e7bd09d29ce40a6"
     LICENSE: "sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"
     agents/openai.yaml: "sha256:5c479fd562c691851690e8b18c8501045bef0943c10743d636b2fae26add1d28"
   hardened-by: { tool: "amboss@0.1.0", by: "claude" }

@@ -13,6 +13,8 @@ hardened:
     write: ["$REPO_ROOT/**"]
     git: ["local"]
     run: ["project-code"]
+  rationale:
+    git: "Creates a throwaway prototype branch and commits to it; never rewrites history."
   files:
     SKILL.md: "sha256:714de632d116bb73f65cdb5a882db15b9369a6713b9a47c0fad827848f0bfbe3"
     LICENSE: "sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"

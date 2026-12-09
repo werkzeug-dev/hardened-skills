@@ -155,6 +155,21 @@ fn risk_classes() {
 #[test]
 fn consent_changes() {
     for case in section("conformance/consent.json", "cases") {
+        // Both sides are skills that verify.
+        for side in ["before", "after"] {
+            let r = &case[side];
+            let manifest = json!({
+                "version": "0.6.0",
+                "context": r["context"],
+                "activation": r["activation"],
+                "asks": r["asks"],
+                "capabilities": r["capabilities"],
+                "files": { "SKILL.md": format!("sha256:{}", "0".repeat(64)) },
+                "hardened-by": { "tool": "test" },
+            });
+            let errors = policy::check_manifest(&manifest, Some("self"));
+            assert!(errors.is_empty(), "{} {side}: {errors:?}", case["id"]);
+        }
         let mut after = case["after"].clone();
         if case["repo_root_changed"] == true {
             after["roots"] = json!("elsewhere");

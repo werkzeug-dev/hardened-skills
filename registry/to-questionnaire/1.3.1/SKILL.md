@@ -1,6 +1,7 @@
 ---
 name: to-questionnaire
 description: Turn a decision you can't fully answer into a questionnaire for someone else to fill in.
+disable-model-invocation: true
 hardened:
   version: "0.6.0"
   context: "conversation"
@@ -13,7 +14,7 @@ hardened:
   capabilities:
     write: ["$WORK_DIR/to-questionnaire-*.md"]
   files:
-    SKILL.md: "sha256:f6f8227600d4ccf60ac4f39a27baea1d5a73bbcca3864e11a9e3b3c0ef3e077f"
+    SKILL.md: "sha256:b5eb929842ee0e93d867c5e906d183d350f2f2d149eaeaa86967d94d8eda1d3b"
     LICENSE: "sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"
     agents/openai.yaml: "sha256:9e8a06c38c8842eea8d4922cb9d1ead8e3ace647bab259b943c994a1b4742bc2"
   hardened-by: { tool: "amboss@0.1.0", by: "claude" }

@@ -1,6 +1,7 @@
 ---
 name: implement
 description: "Implement a piece of work based on a spec or set of tickets."
+disable-model-invocation: true
 hardened:
   version: "0.6.0"
   source:
@@ -15,9 +16,11 @@ hardened:
     run: ["project-code"]
     services:
       forge: { access: ["read"] }
+  rationale:
+    git: "Commits to the current branch only; never rewrites history."
   skills: ["tdd", "code-review"]
   files:
-    SKILL.md: "sha256:6fdac4a9ff7612ba0b11849a69c629f23d07630c0c5fd098e886271fbce0788b"
+    SKILL.md: "sha256:483bdc4ccf4ac31d86ac7beeaa0d0db80313e71e120bb8c59b3196ae5decd53d"
     LICENSE: "sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"
     agents/openai.yaml: "sha256:8970a8596ade0c28ab427f41a4ea242d6bdf6186c59ebf55e1238dbecaab79dc"
   hardened-by: { tool: "amboss@0.1.0", by: "claude" }

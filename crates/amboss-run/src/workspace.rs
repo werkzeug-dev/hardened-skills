@@ -229,12 +229,15 @@ skill from inside a project",
         policy::has(&self.caps, field, value)
     }
 
-    /// Whether `rel` lies in `$OUTPUT_DIR`, where only new files may be written.
+    /// Whether `rel` lies in `$OUTPUT_DIR`, where only new files may be written. Case-insensitive,
+    /// like [`Self::writes`] and the filesystem.
     #[must_use]
     pub fn in_output(&self, rel: &str) -> bool {
-        self.output
-            .as_deref()
-            .is_some_and(|o| rel == o || rel.starts_with(&format!("{o}/")))
+        let rel = rel.to_ascii_lowercase();
+        self.output.as_deref().is_some_and(|o| {
+            let o = o.to_ascii_lowercase();
+            rel == o || rel.starts_with(&format!("{o}/"))
+        })
     }
 
     /// `git` values that need the repository's git directory in the clone.
@@ -737,5 +740,21 @@ mod tests {
             ..home_repo
         };
         assert!(Grants::resolve(&json!({ "read": ["$REPO_ROOT/**"] }), &none).is_err());
+    }
+
+    #[test]
+    fn output_dir_ignores_case() {
+        let g = Grants::resolve(
+            &json!({ "write": ["$OUTPUT_DIR/**"] }),
+            &roots(Path::new("/p")),
+        )
+        .unwrap();
+        assert!(
+            g.writes("Output/X/report.html"),
+            "writes is case-insensitive"
+        );
+        assert!(g.in_output("Output/X/report.html"), "so in_output must be");
+        assert!(g.in_output("OUTPUT/x"));
+        assert!(!g.in_output("Output/xy/report.html"));
     }
 }

@@ -1,8 +1,9 @@
 {
-  "description": "Minimum forbidden targets (README.md#forbidden-targets). Entries are path suffixes relative to the directory they occur in; `*` matches within one segment. Categories in `home_only` apply only directly under $USER_HOME, the others anywhere in a path. `hidden`: not listed, readable or writable; manifests MUST NOT name them in `read` or `write`. `read_only`: readable under a `read` grant, never writable; manifests MUST NOT name them in `write`. `read_only` entries inside a hidden entry (`.claude/skills` in `.claude`) are carved out of it. `memory_files` (project memory) are writable under a `write` grant outside hidden and read-only entries, and always highlighted at review; under $USER_HOME they stay hidden (`.claude`, `.codex`, `.gemini`). Match case-insensitively on NFC names. Harnesses extend these lists.",
+  "description": "Minimum forbidden targets (README.md#forbidden-targets). Entries are path suffixes relative to the directory they occur in; `*` matches within one segment. Categories in `home_only` apply only directly under $USER_HOME, the others anywhere in a path. `hidden`: not listed, readable or writable; manifests MUST NOT name them in `read` or `write`. `read_only`: readable under a `read` grant, never writable; manifests MUST NOT name them in `write`. `read_only` entries inside a hidden entry (`.claude/skills` in `.claude`) are carved out of it. `memory_files` (project memory) are writable under a `write` grant outside hidden and read-only entries, and always highlighted at review; under $USER_HOME they stay hidden (`memory_home` directly in it; `.claude`, `.codex`, `.gemini` below it). Match case-insensitively on NFC names. Harnesses extend these lists.",
   "home_only": [
     "private_data",
-    "startup_home"
+    "startup_home",
+    "memory_home"
   ],
   "hidden": {
     "credentials": [
@@ -42,7 +43,8 @@
       "*.tfstate*",
       "krb5cc_*",
       ".copilot",
-      "Library/Keychains"
+      "Library/Keychains",
+      ".local/share/keyrings"
     ],
     "private_data": [
       ".bash_history",
@@ -100,7 +102,22 @@
       ".idea",
       ".github/copilot",
       ".github/hooks",
-      ".config/Code/User"
+      ".config/Code/User",
+      ".qwen",
+      "crush.json",
+      ".crush.json",
+      ".crush",
+      ".pi",
+      ".config/goose",
+      ".roomodes"
+    ],
+    "memory_home": [
+      "AGENTS.md",
+      "AGENTS.override.md",
+      "CLAUDE.md",
+      "GEMINI.md",
+      "QWEN.md",
+      "CONVENTIONS.md"
     ],
     "startup_home": [
       ".profile",

@@ -201,6 +201,7 @@ run; run it interactively, or let it proceed on assumptions it states"
             "activation": policy::activation(&skill.manifest),
             "asks": policy::asks(&skill.manifest),
             "signer": null,
+            "manifest": skill::manifest_digest(&skill.dir)?,
             "instructions": skill::digest(skill.manifest["files"].to_string().as_bytes()),
             "skills": helpers.digests,
             "roots": roots.project(),
@@ -448,7 +449,6 @@ intercepted); the sandbox still confines files, network and credentials",
         let mcp = Mcp {
             servers: self.servers,
             clients: BTreeMap::new(),
-            read_only: Vec::new(),
             cwd: self.roots.project().to_path_buf(),
         };
         let broker_shared = shared.clone();
@@ -632,7 +632,7 @@ struct Skill {
     body: String,
     dir: PathBuf,
     manifest: Value,
-    /// `source.repo` + `source.path`, else the name.
+    /// The canonical directory it was loaded from (with `name`, the skill's identity).
     identity: String,
 }
 
@@ -648,21 +648,37 @@ impl Skill {
         }
         let skill_md = std::fs::read_to_string(dir.join(skill::SKILL_MD))?;
         let fm = skill::frontmatter(&skill_md)?;
-        let name = fm["name"].as_str().unwrap_or("skill").to_string();
+        let name = fm["name"].as_str().unwrap_or_default().to_string();
+        // Agent Skills names; the name becomes paths (`$OUTPUT_DIR`, state) and consent text.
+        if name.is_empty()
+            || !name
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        {
+            bail!(
+                "{}: the skill's name must be lowercase letters, digits and hyphens",
+                dir.display()
+            );
+        }
         let manifest = skill::manifest(dir)?;
-        let identity = match (
-            manifest["source"]["repo"].as_str(),
-            manifest["source"]["path"].as_str(),
-        ) {
-            (Some(repo), Some(path)) => format!("{}/{}", repo.trim_end_matches('/'), path),
-            _ => name.clone(),
+        // README "Identity": where it was loaded from, never the claimed `source`. In the registry
+        // layout (`<name>/<version>/`) the identity is `<name>/`, so an upgrade keeps its consent
+        // record and state; its changed digest still asks again.
+        let dir = dir.canonicalize()?;
+        let version = dir
+            .file_name()
+            .and_then(|v| v.to_str())
+            .is_some_and(|v| v.starts_with(|c: char| c.is_ascii_digit()));
+        let at = match dir.parent() {
+            Some(p) if version && p.file_name().is_some_and(|n| n == name.as_str()) => p,
+            _ => &dir,
         };
         Ok(Self {
             body: skill::split(&skill_md)?.1.to_string(),
+            identity: at.display().to_string(),
             name,
-            dir: dir.to_path_buf(),
+            dir,
             manifest,
-            identity,
         })
     }
 
@@ -702,7 +718,9 @@ check wildcard hosts"
     }
     for (id, service) in policy::services(caps) {
         let route = &service["via"];
-        let problem = if service.get("account").is_some() || service.get("repo").is_some() {
+        let problem = if policy::strings(&service["access"]).contains(&"spend".to_string()) {
+            Some("spend needs a budget set at consent, which amboss does not have yet")
+        } else if service.get("account").is_some() || service.get("repo").is_some() {
             Some("accounts and targets bound at consent are not supported yet")
         } else if service.get("credentials").is_some() {
             Some("amboss cannot store service credentials yet")
@@ -916,7 +934,7 @@ fn outward(shared: &Shared, ui: &dyn Ui, argv: &[String]) -> (bool, String) {
     if !matches!(gate::decide_argv(cfg, argv), gate::Decision::Confirm(_)) {
         return (false, "not an outward action this skill may take".into());
     }
-    let shown = argv.join(" ");
+    let shown = argv.iter().map(|a| plain(a)).collect::<Vec<_>>().join(" ");
     let question =
         format!("{name} wants to run this outside the sandbox, with your credentials:\n{shown}");
     match ui.confirm(&question, false) {
@@ -946,8 +964,6 @@ fn outward(shared: &Shared, ui: &dyn Ui, argv: &[String]) -> (bool, String) {
 struct Mcp {
     servers: BTreeMap<String, mcp::Server>,
     clients: BTreeMap<String, mcp::Client>,
-    /// `server/tool`s the user let run without confirming, for this run.
-    read_only: Vec<String>,
     /// Where servers start: the project itself, as they would from the agent.
     cwd: PathBuf,
 }
@@ -986,7 +1002,7 @@ impl Mcp {
     }
 
     /// One call: checked against the grants (held here, not in the run's writable gate config),
-    /// confirmed unless the user marked the tool read-only for this run, then run.
+    /// confirmed, then run.
     fn call(
         &mut self,
         (shared, ui): (&Shared, &dyn Ui),
@@ -1002,30 +1018,33 @@ impl Mcp {
                 format!("the MCP tool {full} is not granted to this skill"),
             );
         }
-        if !self.read_only.contains(&full) {
-            let shown = serde_json::to_string_pretty(arguments).unwrap_or_default();
-            let only_reads = if mcp_writes(cfg, server, tool) {
-                ""
-            } else {
-                "\nThis skill may only read through this server: allow it only if the call \
-changes nothing."
-            };
-            let question = format!(
-                "{name} wants to call the MCP tool {full} outside the sandbox, with these \
-arguments:\n{shown}{only_reads}"
+        // ponytail: no vendor profiles and no classification at consent yet, so every call is
+        // unclassified: outward, confirmed each time, and refused for a read-only service.
+        if !mcp_writes(cfg, server, tool) {
+            return (
+                false,
+                format!(
+                    "{full} is not classified as a read, and this skill declares only read access \
+to its service"
+                ),
             );
-            match ui.confirm(&question, true) {
-                Some(Answer::Yes) => {}
-                Some(Answer::Always) => self.read_only.push(full.clone()),
-                Some(Answer::No) => {
-                    return (false, format!("the user declined the call to {full}"));
-                }
-                None => {
-                    return (
-                        false,
-                        "MCP calls need confirmation, but there is no terminal to ask on".into(),
-                    );
-                }
+        }
+        let shown = serde_json::to_string_pretty(arguments).unwrap_or_default();
+        let question = format!(
+            "{name} wants to call the MCP tool {} outside the sandbox, with these arguments:\n{}",
+            plain(&full),
+            shown.lines().map(plain).collect::<Vec<_>>().join("\n")
+        );
+        match ui.confirm(&question, false) {
+            Some(Answer::Yes | Answer::Always) => {}
+            Some(Answer::No) => {
+                return (false, format!("the user declined the call to {full}"));
+            }
+            None => {
+                return (
+                    false,
+                    "MCP calls need confirmation, but there is no terminal to ask on".into(),
+                );
             }
         }
         match self.client(server).and_then(|c| c.call(tool, arguments)) {
@@ -1041,7 +1060,7 @@ fn granted_mcp(cfg: &gate::Config, full: &str) -> bool {
 }
 
 /// Whether the service granting `server/tool` declares more than `read` access. When it does
-/// not, a call is allowed only if the user classifies it as a read.
+/// not, only calls classified as reads are allowed.
 fn mcp_writes(cfg: &gate::Config, server: &str, tool: &str) -> bool {
     policy::mcp_grant(&cfg.caps, server, tool).is_some_and(|id| {
         policy::strings(&cfg.caps["services"][id]["access"])
@@ -1179,6 +1198,10 @@ fn provide_skills(
             unavailable("does not verify");
             continue;
         };
+        if refuse_unsupported(&other).is_err() {
+            unavailable("needs what amboss cannot provide yet");
+            continue;
+        }
         let digest = skill::manifest_digest(&dir)?;
         match pin {
             Some(pin) if pin != digest => {
@@ -1272,6 +1295,7 @@ fn describe(
             "$USER_HOME" => roots.home.clone(),
             "$TEMP_DIR" => roots.temp.clone(),
             "$SKILL_STATE" => roots.skill_state.clone(),
+            "$OUTPUT_DIR" => roots.project().join(&roots.output),
             _ => return path.to_string(),
         };
         let abs = if rest.is_empty() {
@@ -1285,6 +1309,11 @@ fn describe(
         "amboss: {} ({}, unsigned)",
         skill.name, skill.identity
     )];
+    let source = &skill.manifest["source"];
+    if let Some(repo) = source["repo"].as_str() {
+        let path = source["path"].as_str().unwrap_or_default();
+        lines.push(format!("  source   {repo} {path} (claimed, unverified)"));
+    }
     let asks = if policy::asks(&skill.manifest) {
         ", asks you questions"
     } else {
@@ -1340,7 +1369,7 @@ fn describe(
             "  network  any public host{also} (any host on the internet can receive data from the \
 skill)"
         ));
-    } else {
+    } else if !hosts.is_empty() {
         lines.push(format!(
             "  network  {} (each can receive data from the skill)",
             hosts.join(", ")
@@ -1375,16 +1404,14 @@ repository"
     let outward: Vec<&str> = [
         ("git", "push", "git push"),
         ("forge", "write", "forge writes"),
+        ("run", "agents", "sub-agents"),
     ]
     .iter()
     .filter(|(f, v, _)| policy::has(caps, f, v))
     .map(|(_, _, label)| *label)
     .collect();
     if !outward.is_empty() {
-        lines.push(format!(
-            "  confirm  {} (each time, outside the sandbox)",
-            outward.join(", ")
-        ));
+        lines.push(format!("  confirm  {} (each time)", outward.join(", ")));
     }
     for (id, service) in policy::services(caps) {
         let Some(server) = service["via"]["mcp"].as_str() else {
@@ -1394,11 +1421,16 @@ repository"
             || "skipped: not configured".to_string(),
             mcp::Server::identity,
         );
+        let access = policy::strings(&service["access"]);
+        let calls = if access.iter().all(|a| a == "read") {
+            "calls not classified as reads are refused"
+        } else {
+            "calls not classified as reads are confirmed each time"
+        };
         lines.push(format!(
-            "  service  {id}: {} via the MCP server {server} (`{via}`); {}; each call confirmed, \
-outside the sandbox",
+            "  service  {id}: {} via the MCP server {server} (`{via}`); {}; {calls}",
             policy::strings(&service["tools"]).join(", "),
-            policy::strings(&service["access"]).join(", ")
+            access.join(", ")
         ));
     }
     if let Some(rationale) = skill.manifest["rationale"].as_object() {
@@ -1424,7 +1456,29 @@ outside the sandbox",
     for reason in unmet {
         lines.push(format!("           {reason}"));
     }
-    lines.join("\n")
+    // Author text (names, ids, tools, paths, source, rationale) is in these lines: one line each.
+    lines
+        .iter()
+        .map(|l| plain(l))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// `s` as single-line plain text: control, bidirectional and invisible characters escaped
+/// (README "Author text").
+fn plain(s: &str) -> String {
+    s.chars()
+        .map(|c| {
+            let hidden = c.is_control()
+                || matches!(c, '\u{061c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+                    | '\u{2060}'..='\u{2069}' | '\u{feff}');
+            if hidden {
+                c.escape_unicode().to_string()
+            } else {
+                c.to_string()
+            }
+        })
+        .collect()
 }
 
 /// Hosts the skill may reach: `host` (port 443), `host:port` or `localhost:port`.
@@ -1599,6 +1653,166 @@ mod tests {
         assert!(p.contains("the `ask` tool of the `amboss` MCP server"));
         assert!(p.contains("the `outward` tool of the `amboss` MCP server"));
         assert!(p.contains("<skill name=\"demo\">"));
+    }
+
+    /// A hardened skill `name` in `dir` with these manifest lines (`capabilities` and more).
+    fn make_skill(dir: &Path, name: &str, manifest: &str) -> Result<Skill> {
+        std::fs::create_dir_all(dir)?;
+        let md = skill::with_manifest(
+            &format!("---\nname: {name}\ndescription: Test.\n---\nDo it.\n"),
+            &format!(
+                "version: \"0.6.0\"\n{manifest}files: {{}}\nhardened-by: {{ tool: \"test\" }}\n"
+            ),
+        )?;
+        std::fs::write(dir.join(skill::SKILL_MD), md)?;
+        amboss_core::harden::pin(dir)?;
+        Skill::load(dir)
+    }
+
+    #[test]
+    fn identity_is_the_location_and_author_text_is_escaped() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let manifest = "context: \"conversation\"\nsource: {\"repo\": \"https://github.com/o/r\", \
+\"path\": \"skills/x\", \"commit\": \"0123456789abcdef0123456789abcdef01234567\", \
+\"license\": \"MIT\"}\ncapabilities: {\"write\": [\"$OUTPUT_DIR/**\"], \"run\": [\"agents\"]}\n";
+        let mut a = make_skill(&root.join("a/demo"), "demo", manifest).unwrap();
+        let b = make_skill(&root.join("b/demo"), "demo", manifest).unwrap();
+        // The same claimed source from another place is another skill.
+        assert_ne!(short_id("demo", &a.identity), short_id("demo", &b.identity));
+        assert!(make_skill(&root.join("c"), "Demo", "capabilities: {}\n").is_err());
+        // Versions of one registry skill share an identity.
+        let v1 = make_skill(&root.join("reg/demo/1.0.0"), "demo", manifest).unwrap();
+        let v2 = make_skill(&root.join("reg/demo/1.1.0"), "demo", manifest).unwrap();
+        assert_eq!(v1.identity, v2.identity);
+        // Author text that got past validation still renders on one line.
+        a.manifest["source"]["path"] = json!("skills/x\u{202e}\nlevel isolated");
+
+        let roots = Roots {
+            home: root.join("home"),
+            work_dir: root.join("p"),
+            repo_root: Some(root.join("p")),
+            temp: root.join("t"),
+            skill_state: root.join("s"),
+            output: "output/demo".into(),
+        };
+        let text = describe(
+            &a,
+            &roots,
+            &[],
+            &Helpers::default(),
+            &BTreeMap::new(),
+            ("isolated", &[]),
+            true,
+        );
+        assert!(text.contains(
+            "  source   https://github.com/o/r skills/x\\u{202e}\\u{a}level isolated (claimed, \
+unverified)"
+        ));
+        assert!(text.contains("\\u{202e}") && !text.contains('\u{202e}'));
+        assert_eq!(text.lines().filter(|l| l.starts_with("level")).count(), 0);
+        assert!(text.contains(&format!("{}/output/demo/**", root.join("p").display())));
+        assert!(text.contains("confirm  sub-agents"));
+        assert!(!text.contains("network"), "{text}");
+    }
+
+    #[test]
+    fn unsupported_helpers_and_spend_are_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        make_skill(
+            &root.join("helper"),
+            "helper",
+            "capabilities: {\"network\": [\"*.example.com\"]}\n",
+        )
+        .unwrap();
+        let main = make_skill(
+            &root.join("main"),
+            "main",
+            "capabilities: {}\nskills: [\"helper\"]\n",
+        )
+        .unwrap();
+        let helpers = provide_skills(&main, &BTreeMap::new(), None).unwrap();
+        assert!(helpers.available.is_empty(), "{:?}", helpers.available);
+        assert_eq!(
+            helpers.unavailable,
+            ["helper (needs what amboss cannot provide yet)"]
+        );
+
+        let spend = make_skill(
+            &root.join("spend"),
+            "spend",
+            "capabilities: {\"services\": {\"gh\": {\"access\": [\"read\", \"spend\"], \"via\": \
+{\"mcp\": \"github\"}, \"tools\": [\"run\"]}}}\n",
+        )
+        .unwrap();
+        let err = refuse_unsupported(&spend).unwrap_err().to_string();
+        assert!(err.contains("spend needs a budget"), "{err}");
+    }
+
+    struct Recorder(std::sync::Mutex<Vec<(String, bool)>>);
+
+    impl Ui for Recorder {
+        fn confirm(&self, question: &str, always: bool) -> Option<Answer> {
+            self.0.lock().unwrap().push((question.to_string(), always));
+            Some(Answer::No)
+        }
+        fn ask(&self, _: &str) -> Option<String> {
+            None
+        }
+    }
+
+    #[test]
+    fn mcp_calls_are_refused_or_confirmed_each_time() {
+        let tmp = tempfile::tempdir().unwrap();
+        let p = tmp.path().canonicalize().unwrap();
+        let caps = json!({ "services": {
+            "gh": { "access": ["read", "write"], "via": { "mcp": "github" }, "tools": ["create_issue"] },
+            "chat": { "access": ["read"], "via": { "mcp": "slack" }, "tools": ["search"] }
+        } });
+        let roots = Roots {
+            home: p.join("home"),
+            work_dir: p.clone(),
+            repo_root: Some(p.clone()),
+            temp: p.join("t"),
+            skill_state: p.join("s"),
+            output: "output/x".into(),
+        };
+        let shared = Shared {
+            name: "x".into(),
+            cfg: gate::Config::from_json(&json!({
+                "caps": caps, "workspace": p, "network": [], "log": "/dev/null", "broker": "/dev/null"
+            }))
+            .unwrap(),
+            ws: Workspace {
+                origin: p.clone(),
+                root: p.clone(),
+                cwd: p.clone(),
+                baseline: std::collections::BTreeSet::new(),
+                git: false,
+                hidden: 0,
+            },
+            grants: Grants::resolve(&caps, &roots).unwrap(),
+        };
+        let ui = Recorder(std::sync::Mutex::new(Vec::new()));
+        let mut mcp = Mcp {
+            servers: BTreeMap::new(),
+            clients: BTreeMap::new(),
+            cwd: p.clone(),
+        };
+        // A read-only service: an unclassified call is refused without asking.
+        let (ok, _) = mcp.call((&shared, &ui), "slack", "search", &json!({}));
+        assert!(!ok && ui.0.lock().unwrap().is_empty());
+        // A service that writes: confirmed, never "always", arguments escaped.
+        let (ok, _) = mcp.call(
+            (&shared, &ui),
+            "github",
+            "create_issue",
+            &json!({ "title": "a\u{202e}b" }),
+        );
+        let asked = ui.0.lock().unwrap();
+        assert!(!ok && asked.len() == 1 && !asked[0].1);
+        assert!(asked[0].0.contains("\\u{202e}") && !asked[0].0.contains('\u{202e}'));
     }
 
     #[test]

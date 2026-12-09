@@ -149,6 +149,52 @@
     },
     {
       "kind": "tools",
+      "value": "python3.12 **",
+      "valid": false,
+      "note": "shells, interpreters and task runners run arbitrary code; `python*` is any name starting with python"
+    },
+    {
+      "kind": "tools",
+      "value": "pythonw x",
+      "valid": false
+    },
+    {
+      "kind": "tools",
+      "value": "pwsh **",
+      "valid": false
+    },
+    {
+      "kind": "tools",
+      "value": "busybox **",
+      "valid": false
+    },
+    {
+      "kind": "tools",
+      "value": "ts-node x.ts",
+      "valid": false
+    },
+    {
+      "kind": "tools",
+      "value": "java -jar x.jar",
+      "valid": false
+    },
+    {
+      "kind": "tools",
+      "value": "gradle build",
+      "valid": false
+    },
+    {
+      "kind": "tools",
+      "value": "nix-shell **",
+      "valid": false
+    },
+    {
+      "kind": "tools",
+      "value": "tcsh x",
+      "valid": false
+    },
+    {
+      "kind": "tools",
       "value": "/usr/bin/git push",
       "valid": false
     },

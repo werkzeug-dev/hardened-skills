@@ -1,6 +1,7 @@
 ---
 name: writing-beats
 description: Writing, exploit; assemble raw material into a journey of beats, grounding each term before a beat leans on it.
+disable-model-invocation: true
 hardened:
   version: "0.6.0"
   context: "conversation"
@@ -14,7 +15,7 @@ hardened:
     read: ["$WORK_DIR/**"]
     write: ["$WORK_DIR/**/*.md"]
   files:
-    SKILL.md: "sha256:2dfcfb4f37401a2540c027f9731d9c5f8e97cc97b32c712847b807a7b789cd36"
+    SKILL.md: "sha256:a96abafa2372eede8267d770138b322d6125da8adaa7ccf0a5e08e4ee13ee71e"
     LICENSE: "sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"
     agents/openai.yaml: "sha256:ddaef01da61d8e3c5f482c4403033c20cf5823f08a1dbf1d4c871670831d01e2"
   hardened-by: { tool: "amboss@0.1.0", by: "claude" }

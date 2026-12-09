@@ -87,9 +87,13 @@ lark-doc/
 ```
 
 - `SKILL.md` MUST be a valid Agent Skill apart from the `hardened` key. Its frontmatter MUST contain
-  only the keys `name`, `description`, `license`, `compatibility`, `metadata` and `hardened`; a
-  harness MUST refuse any other key (`allowed-tools`, `hooks`, `mcp`, `model`, `paths`, …).
-  Hardened skills pre-approve nothing, register nothing and activate themselves by nothing.
+  only the keys `name`, `description`, `license`, `compatibility`, `metadata`,
+  `disable-model-invocation` and `hardened`; a harness MUST refuse any other key (`allowed-tools`,
+  `hooks`, `mcp`, `model`, `paths`, …). Hardened skills pre-approve nothing, register nothing and
+  activate themselves by nothing.
+- `disable-model-invocation` only restricts: its one allowed value is `true`, and it limits
+  activation to explicit invocation by the user. A harness that does not support it MUST NOT
+  activate the skill implicitly.
 - The directory name SHOULD equal the skill's `name`.
 - Upload surfaces that accept only the Agent Skills frontmatter keys (claude.ai, the Skills API)
   reject a hardened `SKILL.md`. Tools MAY export a copy without the manifest text for them; the
@@ -709,7 +713,9 @@ these lists with their platform's equivalents and SHOULD extend them over time; 
 | Read-only | Committed agent instructions | `.github/copilot-instructions.md`, `.github/instructions`, `.github/prompts`, `.github/agents`, `.github/skills`, `.github/chatmodes`, `.cursorrules`, `.windsurfrules`, `.clinerules`, `.claude/agents`, `.claude/skills`, `.claude/commands`, `.claude/rules`, `.agents/skills`, `.claude-plugin`, `gemini-extension.json` |
 
 Hidden means: not listed, not readable, not writable, and absent from history the skill can read.
-Read-only means: readable under a `read` grant, never writable.
+Read-only means: readable under a `read` grant, never writable. These carve-outs apply in
+the project only: directly under `$USER_HOME` (`$USER_HOME/.claude/skills`) the same names are
+the user's agent configuration and stay hidden.
 
 Project memory files (`AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`, `GEMINI.md`, `QWEN.md`,
 `CONVENTIONS.md` at any depth) and Markdown files directly in `.agents/` (`.agents/*.md`, not deeper)
@@ -969,14 +975,16 @@ list:
 
 - agent instructions: project memory files ([Forbidden targets](#forbidden-targets)), any file a
   memory file imports, `.agents/*.md`, `SKILL.md`, `.goosehints`, `.rules`, `CRUSH.md`, `WARP.md`;
-- hooks and task runners: `.husky/**`, `.githooks/**`, `.pre-commit-config.yaml`, `lefthook.yml`,
-  `.lintstagedrc*`, `package.json`, `Makefile`, `GNUmakefile`, `*.mk`, `justfile`, `Taskfile.yml`,
-  `Rakefile`, `.gitattributes`, `.gitmodules`;
+- hooks and task runners: `.husky/**`, `.githooks/**`, `.pre-commit-config.yaml`,
+  `lefthook.{yml,yaml}`, `.lintstagedrc*`, `package.json`, `Makefile`, `GNUmakefile`, `*.mk`,
+  `justfile`, `.justfile`, `Taskfile.{yml,yaml}`, `Rakefile`, `gulpfile.js`, `Gruntfile.js`,
+  `.gitattributes`, `.gitmodules`;
 - build, test and toolchain configuration that runs code: `build.rs`, `.cargo/config.toml`,
   `setup.py`, `pyproject.toml`, `conftest.py`, `noxfile.py`, `tox.ini`, `Gemfile`, `build.gradle*`,
-  `gradle/wrapper/**`, `gradlew`, `mvnw`, `.mvn/**`, `*.config.{js,ts,mjs,cjs}`, `.pnpmfile.cjs`,
-  `bunfig.toml`, `.bazelrc`, `mise.toml`, `.mise.toml`, `.tool-versions`, `flake.nix`, `shell.nix`,
-  `Dockerfile`, `docker-compose*.yml`;
+  `gradle/wrapper/**`, `gradlew`, `mvnw`, `pom.xml`, `.mvn/**`, `*.config.{js,ts,mjs,cjs,mts,cts}`,
+  `.pnpmfile.cjs`, `bunfig.toml`, `.bazelrc`, `mise.toml`, `.mise.toml`, `.tool-versions`,
+  `flake.nix`, `shell.nix`, `Dockerfile`, `compose.{yaml,yml}`, `docker-compose*.{yml,yaml}`,
+  `.eslintrc.{js,cjs}`;
 - dependency changes: dependency fields of package manifests, and lockfile entries whose source URL
   changes.
 
@@ -1091,7 +1099,8 @@ Rules:
 - **Breaking:** `web: search` is renamed `provider: search`.
 - **Breaking:** executable code is allowed with `run: scripts`; native and WASM binaries stay
   refused. Skills must be self-contained: no paths outside the skill directory, no unpinned
-  run-time instructions, and no frontmatter keys beyond the Agent Skills set and `hardened`.
+  run-time instructions, and no frontmatter keys beyond the Agent Skills set,
+  `disable-model-invocation: true` and `hardened`.
 - **Breaking:** stricter parsing: one `hardened` key, no duplicate keys in the whole frontmatter,
   quoted string scalars, UTF-8 and LF.
 - **Breaking:** identity is the install channel and location plus `name`, keyed with the signer;
@@ -1143,6 +1152,10 @@ Rules:
    survey for skills that need it.
 9. **Self-hosted instances.** Typed hosts on private addresses are refused, which blocks the
    self-hosted GitLab or Jira on the user's LAN. Is a per-address user confirmation safe enough?
+10. **Granularity.** `forge` write covers issues and pull requests alike, and `git: local` covers
+    commits and history rewrites (reset, rebase, amend) alike. Skills that only file issues or
+    only commit are granted more than they use ([registry migration notes](../../registry/README.md#migration-notes-050-to-060)).
+    Should 0.6.0 split them again?
 
 ## Decided in review
 

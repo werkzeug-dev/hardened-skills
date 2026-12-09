@@ -487,7 +487,7 @@
       "type": "string",
       "pattern": "^[A-Za-z0-9._+-]+( (\\*|[^\\s*]+))*( \\*\\*)?$",
       "not": {
-        "pattern": "^(git|gh|glab|tea|npm|npx|pnpm|yarn|bun|bunx|pip|pip3|pipx|uv|uvx|cargo|go|claude|codex|gemini|opencode|cursor-agent|sh|bash|zsh|fish|dash|env|python[0-9.]*|node|deno|ruby|perl|php|make|just|task|sudo|doas|su|docker|podman|nerdctl|osascript|open|xdg-open)( |$)"
+        "pattern": "^(git|gh|glab|tea|npm|npx|pnpm|yarn|bun|bunx|pip|pip3|pipx|uv|uvx|cargo|go|claude|codex|gemini|opencode|cursor-agent|sh|bash|zsh|fish|dash|ksh|csh|tcsh|pwsh|powershell|busybox|env|python[^ ]*|node|deno|ruby|perl|php|lua|luajit|tsx|ts-node|java|jshell|make|just|task|gradle|mvn|rake|nix|nix-shell|sudo|doas|su|docker|podman|nerdctl|osascript|open|xdg-open)( |$)"
       }
     },
     "access": {
@@ -541,7 +541,7 @@
                   "type": "string",
                   "pattern": "^[A-Za-z0-9._+-]+$",
                   "not": {
-                    "pattern": "^(git|gh|glab|tea|npm|npx|pnpm|yarn|bun|bunx|pip|pip3|pipx|uv|uvx|cargo|go|claude|codex|gemini|opencode|cursor-agent|sh|bash|zsh|fish|dash|env|python[0-9.]*|node|deno|ruby|perl|php|make|just|task|sudo|doas|su|docker|podman|nerdctl|osascript|open|xdg-open)( |$)"
+                    "pattern": "^(git|gh|glab|tea|npm|npx|pnpm|yarn|bun|bunx|pip|pip3|pipx|uv|uvx|cargo|go|claude|codex|gemini|opencode|cursor-agent|sh|bash|zsh|fish|dash|ksh|csh|tcsh|pwsh|powershell|busybox|env|python[^ ]*|node|deno|ruby|perl|php|lua|luajit|tsx|ts-node|java|jshell|make|just|task|gradle|mvn|rake|nix|nix-shell|sudo|doas|su|docker|podman|nerdctl|osascript|open|xdg-open)( |$)"
                   }
                 }
               ],

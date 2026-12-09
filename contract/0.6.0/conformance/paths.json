@@ -258,6 +258,70 @@
       "path": "$REPO_ROOT/bin/tool",
       "target": null,
       "note": "bin is a startup target only directly under $USER_HOME"
+    },
+    {
+      "path": "$USER_HOME/CLAUDE.md",
+      "target": "hidden",
+      "note": "the user's own memory file"
+    },
+    {
+      "path": "$USER_HOME/AGENTS.md",
+      "target": "hidden",
+      "note": "the user's own memory file"
+    },
+    {
+      "path": "$USER_HOME/GEMINI.md",
+      "target": "hidden",
+      "note": "the user's own memory file"
+    },
+    {
+      "path": "$USER_HOME/proj/CLAUDE.md",
+      "target": null,
+      "note": "project memory below the home directory"
+    },
+    {
+      "path": "$REPO_ROOT/.qwen/settings.json",
+      "target": "hidden"
+    },
+    {
+      "path": "$REPO_ROOT/crush.json",
+      "target": "hidden"
+    },
+    {
+      "path": "$REPO_ROOT/.crush.json",
+      "target": "hidden"
+    },
+    {
+      "path": "$REPO_ROOT/.crush/crush.db",
+      "target": "hidden"
+    },
+    {
+      "path": "$REPO_ROOT/.pi/settings.json",
+      "target": "hidden"
+    },
+    {
+      "path": "$USER_HOME/.config/goose/config.yaml",
+      "target": "hidden"
+    },
+    {
+      "path": "$REPO_ROOT/.roomodes",
+      "target": "hidden"
+    },
+    {
+      "path": "$REPO_ROOT/.roo/rules/x.md",
+      "target": "hidden"
+    },
+    {
+      "path": "$REPO_ROOT/.kiro/steering/x.md",
+      "target": "hidden"
+    },
+    {
+      "path": "$REPO_ROOT/.windsurf/rules/x.md",
+      "target": "hidden"
+    },
+    {
+      "path": "$USER_HOME/.local/share/keyrings/login.keyring",
+      "target": "hidden"
     }
   ]
 }

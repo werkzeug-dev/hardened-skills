@@ -66,10 +66,12 @@ this agent's tool calls are not checked"
             );
         }
         let mut roots = Roots::detect(&opts.project)?;
-        roots.skill_state = opts
-            .state_root
-            .join("skills")
-            .join(short_id(name, &skill.identity));
+        roots.skill_state = real(
+            &opts
+                .state_root
+                .join("skills")
+                .join(short_id(name, &skill.identity)),
+        );
         roots.output = format!("output/{name}");
         // Resolving checks the grants against this machine (repository, home, symlinks).
         Grants::resolve(skill.caps(), &roots)?;
@@ -81,6 +83,7 @@ this agent's tool calls are not checked"
             "activation": policy::activation(&skill.manifest),
             "asks": policy::asks(&skill.manifest),
             "signer": null,
+            "manifest": skill::manifest_digest(&skill.dir)?,
             "instructions": skill::digest(skill.manifest["files"].to_string().as_bytes()),
             "skills": helpers.digests,
             "roots": roots.project(),
@@ -189,13 +192,15 @@ is reviewed afterwards"
             .keep();
         let file = dir.join("gate.json");
         let mut readable: Vec<PathBuf> = vec![self.skill.dir.clone()];
-        readable.extend(self.helpers.available.iter().map(|(_, _, d)| d.clone()));
+        readable.extend(self.helpers.available.iter().map(|(_, _, d)| real(d)));
+        let network = network(self.skill.caps());
         let config = json!({
             "mode": "session",
             "caps": self.skill.caps(),
             "context": policy::context(&self.skill.manifest),
             "workspace": self.roots.project(),
-            "network": self.skill.caps()["network"],
+            "network": network,
+            "servers": self.servers.keys().collect::<Vec<_>>(),
             "log": dir.join("gate.log"),
             "broker": dir.join("none.sock"),
             "asks": false,
@@ -211,6 +216,15 @@ is reviewed afterwards"
             file.to_string_lossy().into_owned(),
         )])
     }
+}
+
+/// The granted hosts the gate allows. As in an isolated run, `localhost` is not granted (the
+/// summary says so).
+fn network(caps: &Value) -> Vec<String> {
+    policy::strings(&caps["network"])
+        .into_iter()
+        .filter(|h| h != "localhost")
+        .collect()
 }
 
 fn roots_json(roots: &Roots) -> Value {
@@ -245,6 +259,8 @@ pub(crate) struct Settings {
     allow_writes: bool,
     allow_commands: bool,
     read_only_mcp: Vec<String>,
+    /// MCP servers bound at consent; skipped optional services are absent.
+    servers: Vec<String>,
 }
 
 impl Settings {
@@ -268,6 +284,7 @@ impl Settings {
             allow_writes: config["allow_writes"] == true,
             allow_commands: config["allow_commands"] == true,
             read_only_mcp: list("read_only_mcp"),
+            servers: list("servers"),
         })
     }
 }
@@ -280,10 +297,29 @@ enum Access {
     Write,
 }
 
-/// What the skill may do with `path` (absolute, or relative to the working directory).
+/// What the skill may do with `path` (absolute, or relative to the working directory): the
+/// stricter of what it names and where its symlinks lead.
 fn access(s: &Settings, path: &Path) -> Access {
+    let abs = normal(&s.roots.work_dir.join(path));
+    let named = access_at(s, &abs);
+    let real = real(&abs);
+    if real == abs {
+        named
+    } else {
+        named.min(access_at(s, &real))
+    }
+}
+
+/// `path` with symlinks resolved: its longest existing ancestor, canonical, plus the rest.
+fn real(path: &Path) -> PathBuf {
+    path.ancestors()
+        .find_map(|a| Some(a.canonicalize().ok()?.join(path.strip_prefix(a).ok()?)))
+        .unwrap_or_else(|| path.to_path_buf())
+}
+
+fn access_at(s: &Settings, abs: &Path) -> Access {
     let roots = &s.roots;
-    let abs = normal(&roots.work_dir.join(path));
+    let abs = abs.to_path_buf();
     let rel = |base: &Path| -> Option<String> {
         abs.strip_prefix(base)
             .ok()
@@ -407,6 +443,9 @@ pub(crate) fn decide(cfg: &gate::Config, s: &Settings, action: &Action) -> Verdi
             let Some(id) = policy::mcp_grant(&cfg.caps, server, tool) else {
                 return Verdict::Deny(format!("the MCP tool {name} is not granted to this skill"));
             };
+            if !s.servers.contains(server) {
+                return Verdict::Deny(format!("{id} was skipped at consent"));
+            }
             let writes = policy::strings(&cfg.caps["services"][id]["access"])
                 .iter()
                 .any(|a| a != "read");
@@ -475,8 +514,9 @@ fn exec(cfg: &gate::Config, s: &Settings, line: &str) -> Verdict {
                 "cannot tell what `{seg}` runs (the program is a variable or substitution)"
             ));
         };
-        let words = command::without_assignments(&words);
-        if words.is_empty() || matches!(words[0].as_str(), "for" | "case" | "select") {
+        // Assignments stay: `unwrap` refuses the ones that can start programs (`GIT_*`).
+        let bare = command::without_assignments(&words);
+        if bare.is_empty() || matches!(bare[0].as_str(), "for" | "case" | "select") {
             continue;
         }
         let runs = match command::unwrap(&words) {
@@ -534,18 +574,39 @@ session, credentialed CLIs and git configuration have no capability)"
             if listed {
                 Verdict::Allow
             } else if READ_ONLY.contains(&program) {
-                // They read their arguments: the same rules as a read, for arguments that are
-                // forbidden or name existing files (patterns and flags pass).
-                worst(argv[1..].iter().filter(|a| !a.starts_with('-')).map(|a| {
-                    let path = Path::new(a);
-                    match access(s, path) {
-                        Access::Forbidden => Verdict::Deny(format!("{a} is never readable")),
-                        Access::None if s.roots.work_dir.join(path).exists() => {
-                            Verdict::Ask(format!("run `{line}`, which reads {a}"))
+                // They read their arguments: the same rules as a read, for arguments and option
+                // values that are forbidden or name existing files, with globs expanded.
+                let operands = &argv[1..];
+                let mut verdicts = Vec::new();
+                for a in operands {
+                    let Some(paths) = arg_paths(s, a) else {
+                        verdicts.push(Verdict::Ask(format!(
+                            "run `{line}`, which may read what {a} expands to"
+                        )));
+                        continue;
+                    };
+                    verdicts.extend(paths.iter().map(|p| match access(s, p) {
+                        Access::Forbidden => {
+                            Verdict::Deny(format!("{} is never readable", p.display()))
+                        }
+                        Access::None if s.roots.work_dir.join(p).exists() => {
+                            Verdict::Ask(format!("run `{line}`, which reads {}", p.display()))
                         }
                         _ => Verdict::Allow,
-                    }
-                }))
+                    }));
+                }
+                // `sort -o FILE` writes.
+                if program == "sort"
+                    && operands.iter().any(|a| {
+                        a.starts_with("--o")
+                            || (a.starts_with('-') && !a.starts_with("--") && a.contains('o'))
+                    })
+                {
+                    verdicts.push(Verdict::Ask(format!(
+                        "run `{line}`, which writes to a file"
+                    )));
+                }
+                worst(verdicts.into_iter())
             } else if s.grants.has("run", "project-code") {
                 code(format!("run `{line}`"))
             } else {
@@ -553,6 +614,63 @@ session, credentialed CLIs and git configuration have no capability)"
             }
         }
     }
+}
+
+/// The paths an argument of a read-only command may read: the argument, an option's value
+/// (`--x=FILE`, `-xFILE`), and with glob characters every file the shell could expand it to.
+/// `None` when that cannot be told (variables, globs in directory names).
+fn arg_paths(s: &Settings, arg: &str) -> Option<Vec<PathBuf>> {
+    let value = if let Some(long) = arg.strip_prefix("--") {
+        long.split_once('=').map(|(_, v)| v)
+    } else if arg.starts_with('-') {
+        arg.get(2..).filter(|v| !v.is_empty())
+    } else {
+        Some(arg)
+    };
+    let Some(value) = value else {
+        return Some(Vec::new());
+    };
+    if value.contains(['$', '`']) {
+        return None;
+    }
+    let value = match value.strip_prefix("~/") {
+        Some(rest) => s.roots.home.join(rest),
+        None => PathBuf::from(value),
+    };
+    let text = value.to_string_lossy();
+    if !text.contains(['*', '?', '[', '{']) {
+        return Some(vec![value]);
+    }
+    // A superset of what the shell expands: each `?`, `[...]` and `{...}` becomes `*`, dot files
+    // included.
+    let (dir, name) = text.rsplit_once('/').unwrap_or(("", &text));
+    if dir.contains(['*', '?', '[', '{']) {
+        return None;
+    }
+    let mut pattern = String::new();
+    let mut close = None;
+    for c in name.chars() {
+        match (close, c) {
+            (Some(end), c) if c == end => close = None,
+            (Some(_), _) => {}
+            (None, '[') => (close, pattern) = (Some(']'), pattern + "*"),
+            (None, '{') => (close, pattern) = (Some('}'), pattern + "*"),
+            (None, '?') => pattern.push('*'),
+            (None, c) => pattern.push(c),
+        }
+    }
+    let base = s.roots.work_dir.join(dir);
+    let mut out = vec![PathBuf::from(dir)];
+    out.extend(
+        std::fs::read_dir(&base)
+            .into_iter()
+            .flatten()
+            .filter_map(Result::ok)
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| amboss_core::glob::segment(&pattern, n, true))
+            .map(|n| base.join(n)),
+    );
+    Some(out)
 }
 
 fn which(name: &str) -> Option<PathBuf> {
@@ -577,9 +695,9 @@ mod tests {
         };
         let config = json!({
             "mode": "session", "caps": caps, "context": "conversation", "workspace": project,
-            "network": caps["network"], "log": "/dev/null", "broker": "/dev/null",
+            "network": network(caps), "log": "/dev/null", "broker": "/dev/null",
             "roots": roots_json(&roots), "readable": ["/skills/x"],
-            "read_only_mcp": ["github/get_issue"],
+            "read_only_mcp": ["github/get_issue"], "servers": ["github", "linear"],
         });
         let mut cfg = gate::Config::from_json(&config).unwrap();
         let s = cfg.session.take().unwrap();
@@ -656,6 +774,61 @@ mod tests {
             d(Action::Mcp {
                 server: "linear".into(),
                 tool: "save_issue".into()
+            }),
+            Verdict::Deny(_)
+        ));
+    }
+
+    #[test]
+    fn red_team_holes_stay_closed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let p = tmp.path().canonicalize().unwrap();
+        std::fs::write(p.join(".env"), "SECRET=1").unwrap();
+        std::fs::write(p.join("in.txt"), "b\na").unwrap();
+        std::os::unix::fs::symlink(p.join(".env"), p.join("notes")).unwrap();
+        let caps = json!({
+            "read": ["$REPO_ROOT/**"],
+            "network": ["localhost"],
+            "services": {
+                "chat": { "access": ["read"], "via": { "mcp": "slack" }, "tools": ["search"], "optional": true }
+            },
+        });
+        let (cfg, s) = settings(&caps, &p);
+        let d = |a: Action| decide(&cfg, &s, &a);
+        let exec = |line: &str| d(Action::Exec(line.into()));
+        // localhost is not granted in a session either.
+        assert!(matches!(
+            d(Action::Fetch("http://localhost:3000/".into())),
+            Verdict::Deny(_)
+        ));
+        // Globs, symlinks and option values reach forbidden targets.
+        assert!(matches!(exec("cat .e*"), Verdict::Deny(_)));
+        assert!(matches!(exec("cat .[e]nv"), Verdict::Deny(_)));
+        assert!(matches!(exec("cat notes"), Verdict::Deny(_)));
+        assert!(matches!(
+            d(Action::Read(vec!["notes".into()])),
+            Verdict::Deny(_)
+        ));
+        assert!(matches!(exec("grep --file=.env x"), Verdict::Deny(_)));
+        // Assignments that start programs reach `unwrap`.
+        assert!(matches!(
+            exec("GIT_SSH_COMMAND=x git status"),
+            Verdict::Deny(_)
+        ));
+        assert!(matches!(exec("cat */.env"), Verdict::Ask(_)));
+        assert!(matches!(exec("cat $HOME/.ssh/id_ed25519"), Verdict::Ask(_)));
+        // `sort -o` writes.
+        assert_eq!(exec("sort in.txt"), Verdict::Allow);
+        assert!(matches!(exec("sort -o out.txt in.txt"), Verdict::Ask(_)));
+        assert!(matches!(
+            exec("sort --output=out.txt in.txt"),
+            Verdict::Ask(_)
+        ));
+        // A skipped optional service stays denied.
+        assert!(matches!(
+            d(Action::Mcp {
+                server: "slack".into(),
+                tool: "search".into()
             }),
             Verdict::Deny(_)
         ));

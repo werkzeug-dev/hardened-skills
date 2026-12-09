@@ -1,6 +1,7 @@
 ---
 name: loop-me
 description: Grill me about specs for the workflows I want to build, within this workspace.
+disable-model-invocation: true
 hardened:
   version: "0.6.0"
   context: "conversation"
@@ -15,7 +16,7 @@ hardened:
     write: ["$WORK_DIR/workflows/*.md", "$WORK_DIR/NOTES.md"]
   skills: ["grilling"]
   files:
-    SKILL.md: "sha256:ea128255357d707ca06e076867d399deb608f3e9b8c37018ece3375749837a9d"
+    SKILL.md: "sha256:f3d9c349c2a1fbe7d6d3b8c85102643144a71d431f76d17cfca642721e8bc746"
     LICENSE: "sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"
     agents/openai.yaml: "sha256:b66fa10079957051be6a812f45e55b67ac394b71d5ba88349962b4c9205802c3"
   hardened-by: { tool: "amboss@0.1.0", by: "claude" }

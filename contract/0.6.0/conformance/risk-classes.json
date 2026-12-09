@@ -82,6 +82,14 @@
     },
     {
       "capabilities": {
+        "run": [
+          "agents"
+        ]
+      },
+      "class": "outward"
+    },
+    {
+      "capabilities": {
         "services": {
           "forge": {
             "access": [

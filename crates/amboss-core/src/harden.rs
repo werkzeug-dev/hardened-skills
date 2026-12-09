@@ -76,6 +76,7 @@ scripts`, which amboss does not run):\n  {}",
         },
         &digests,
         opts,
+        &mut report.warnings,
     );
     let mut errors = policy::check_manifest(&manifest, name.as_deref());
 
@@ -100,13 +101,19 @@ scripts`, which amboss does not run):\n  {}",
                     feedback: &errors,
                 },
             )?;
-            let candidate = assemble(&proposal, &digests, opts);
+            let mut warnings = Vec::new();
+            let candidate = assemble(&proposal, &digests, opts, &mut warnings);
             errors = policy::check_manifest(&candidate, name.as_deref());
             if errors.is_empty() {
+                // The agent read untrusted text: show every grant it added beyond `allowed-tools`.
+                warnings.extend(
+                    added_grants(&manifest, &candidate)
+                        .into_iter()
+                        .map(|g| format!("{agent} added: {g}")),
+                );
+                warnings.extend(proposal.notes.into_iter().map(|n| format!("{agent}: {n}")));
+                report.warnings.extend(warnings);
                 manifest = candidate;
-                report
-                    .warnings
-                    .extend(proposal.notes.into_iter().map(|n| format!("{agent}: {n}")));
                 break;
             }
             if round == MAX_AGENT_ROUNDS {
@@ -125,13 +132,6 @@ scripts`, which amboss does not run):\n  {}",
     }
 
     write_out(src, out, &files, &out_skill_md, &to_yaml(&manifest))?;
-    let errors = policy::check_dir(out)?;
-    if !errors.is_empty() {
-        bail!(
-            "internal error, output does not verify:\n  {}",
-            errors.join("\n  ")
-        );
-    }
     Ok(report)
 }
 
@@ -209,7 +209,11 @@ fn only_allowed_keys(
     let mut fm = frontmatter.as_object().cloned().unwrap_or_default();
     let extra: Vec<String> = fm
         .keys()
-        .filter(|k| !policy::FRONTMATTER_KEYS.contains(&k.as_str()))
+        // `disable-model-invocation: true` only restricts: keep it; any other value goes.
+        .filter(|k| {
+            !policy::FRONTMATTER_KEYS.contains(&k.as_str())
+                || (*k == "disable-model-invocation" && frontmatter[k.as_str()] != true)
+        })
         .cloned()
         .collect();
     if extra.is_empty() {
@@ -229,9 +233,14 @@ fn only_allowed_keys(
 #[must_use]
 pub fn to_yaml(manifest: &Value) -> String {
     fn key(k: &str) -> String {
-        let plain = k.starts_with(|c: char| c.is_ascii_alphanumeric() || "._$".contains(c))
+        // No leading digit (`0x10`, `1e3`, `1.50`) and no YAML 1.1 keyword (`on`, `null`, `.inf`).
+        const WORDS: &[&str] = &[
+            "y", "n", "yes", "no", "on", "off", "true", "false", "null", ".inf", ".nan",
+        ];
+        let plain = k.starts_with(|c: char| c.is_ascii_alphabetic() || "._$".contains(c))
             && k.chars()
-                .all(|c| c.is_ascii_alphanumeric() || "-_./$@".contains(c));
+                .all(|c| c.is_ascii_alphanumeric() || "-_./$@".contains(c))
+            && !WORDS.contains(&k.to_ascii_lowercase().as_str());
         if plain {
             k.to_string()
         } else {
@@ -279,6 +288,7 @@ fn assemble(
     proposal: &agent::Proposal,
     digests: &std::collections::BTreeMap<String, String>,
     opts: &Options,
+    warnings: &mut Vec<String>,
 ) -> Value {
     let mut m = Map::new();
     m.insert("version".into(), crate::CONTRACT_VERSION.into());
@@ -293,7 +303,7 @@ fn assemble(
     }
     m.insert(
         "capabilities".into(),
-        policy::normalize(&to_contract(&proposal.capabilities)),
+        policy::normalize(&to_contract(&proposal.capabilities, warnings)),
     );
     if !proposal.skills.is_empty() {
         m.insert("skills".into(), json!(proposal.skills));
@@ -324,16 +334,35 @@ fn write_out(
     if out.exists() && fs::read_dir(out)?.next().is_some() {
         bail!("{} exists and is not empty", out.display());
     }
+    // Build and verify next to `out`, then rename: a failure leaves no half-written `out`.
+    let parent = match out.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p,
+        _ => Path::new("."),
+    };
+    fs::create_dir_all(parent)?;
+    let tmp = tempfile::Builder::new()
+        .prefix(".amboss-harden-")
+        .tempdir_in(parent)?;
     for rel in files {
-        let dst = out.join(rel);
+        let dst = tmp.path().join(rel);
         fs::create_dir_all(dst.parent().expect("file has a parent"))?;
         fs::copy(src.join(rel), &dst).with_context(|| format!("copying {rel}"))?;
     }
-    fs::create_dir_all(out)?;
     fs::write(
-        out.join(skill::SKILL_MD),
+        tmp.path().join(skill::SKILL_MD),
         skill::with_manifest(skill_md, manifest)?,
     )?;
+    let errors = policy::check_dir(tmp.path())?;
+    if !errors.is_empty() {
+        bail!(
+            "internal error, output does not verify:\n  {}",
+            errors.join("\n  ")
+        );
+    }
+    if out.exists() {
+        fs::remove_dir(out)?;
+    }
+    fs::rename(tmp.keep(), out)?;
     Ok(())
 }
 
@@ -341,12 +370,16 @@ fn write_out(
 fn from_allowed_tools(value: Option<&Value>, warnings: &mut Vec<String>) -> Value {
     let tokens: Vec<String> = match value {
         Some(Value::String(s)) => split_tools(s),
-        Some(Value::Array(items)) => items
+        Some(Value::Array(items)) if items.iter().all(Value::is_string) => items
             .iter()
             .filter_map(Value::as_str)
             .flat_map(split_tools)
             .collect(),
-        _ => Vec::new(),
+        None => Vec::new(),
+        Some(_) => {
+            warnings.push("dropped `allowed-tools`: not a string or a list of strings".into());
+            Vec::new()
+        }
     };
     let mut caps = json!({
         "read": [], "write": [], "git": [], "forge": [], "run": [],
@@ -389,9 +422,15 @@ fn from_allowed_tools(value: Option<&Value>, warnings: &mut Vec<String>) -> Valu
                     }
                 }
             }
-            ("Read" | "Grep" | "Glob" | "LS", arg) => add("read", claude_path(arg, warnings)),
+            ("Read" | "Grep" | "Glob" | "LS", arg) => match claude_path(arg) {
+                Some(path) => add("read", path),
+                None => warnings.push(format!("dropped `{token}`: path outside the project")),
+            },
             ("Edit" | "Write" | "MultiEdit" | "NotebookEdit", arg) => {
-                let path = claude_path(arg, warnings);
+                let Some(path) = claude_path(arg) else {
+                    warnings.push(format!("dropped `{token}`: path outside the project"));
+                    continue;
+                };
                 if path.starts_with("$USER_HOME") {
                     warnings.push(format!(
                         "dropped `{token}`: $USER_HOME is read-only; use $SKILL_STATE for the skill's own files"
@@ -401,7 +440,14 @@ fn from_allowed_tools(value: Option<&Value>, warnings: &mut Vec<String>) -> Valu
                 }
             }
             ("WebFetch", Some(arg)) if arg.starts_with("domain:") => {
-                add("network", arg["domain:".len()..].into());
+                let host = arg["domain:".len()..].to_ascii_lowercase();
+                if dns_name(&host) {
+                    add("network", host);
+                } else {
+                    warnings.push(format!(
+                        "dropped `{token}`: declare exact host names (no wildcard, port or keyword)"
+                    ));
+                }
             }
             ("WebSearch", _) => add("provider", "search".into()),
             ("WebFetch", _) => warnings.push(format!(
@@ -427,7 +473,7 @@ fn from_allowed_tools(value: Option<&Value>, warnings: &mut Vec<String>) -> Valu
 /// Capabilities in the agent's flat shape (`forge` and `mcp` as lists, like 0.5.0) → the contract's:
 /// `services.forge`, and one `via: mcp` service per server. MCP services get read and write
 /// access: unclassified tools are outward anyway, and the author narrows them.
-fn to_contract(flat: &Value) -> Value {
+fn to_contract(flat: &Value, warnings: &mut Vec<String>) -> Value {
     let mut caps = flat.clone();
     let Some(map) = caps.as_object_mut() else {
         return caps;
@@ -443,20 +489,47 @@ fn to_contract(flat: &Value) -> Value {
         };
         services.insert("forge".into(), json!({ "access": access }));
     }
-    for entry in mcp {
+    // Exact server name → service id. Distinct servers never share an id, and `forge` is reserved.
+    let mut ids = std::collections::BTreeMap::new();
+    for entry in &mcp {
         let Some((server, tool)) = entry.split_once('/') else {
+            warnings.push(format!("dropped mcp `{entry}`: expected server/tool"));
             continue;
         };
-        let id: String = server
-            .to_ascii_lowercase()
-            .split(|c: char| !c.is_ascii_alphanumeric())
-            .filter(|w| !w.is_empty())
-            .collect::<Vec<_>>()
-            .join("-");
-        let service = services.entry(id).or_insert_with(
-            || json!({ "access": ["read", "write"], "via": { "mcp": server }, "tools": [] }),
-        );
-        service["tools"]
+        if server.starts_with("~~") || server == "amboss" {
+            warnings.push(format!(
+                "dropped mcp `{entry}`: amboss reaches only MCP servers from your configuration, \
+by name, and never its own"
+            ));
+            continue;
+        }
+        let id = ids.entry(server).or_insert_with(|| {
+            let base: String = server
+                .to_ascii_lowercase()
+                .split(|c: char| !c.is_ascii_alphanumeric())
+                .filter(|w| !w.is_empty())
+                .collect::<Vec<_>>()
+                .join("-");
+            let base = if base.is_empty() { "mcp".into() } else { base };
+            let mut id = base.clone();
+            for n in 2.. {
+                if id != "forge" && !services.contains_key(&id) {
+                    break;
+                }
+                id = format!("{base}-{n}");
+            }
+            if id != base {
+                warnings.push(format!(
+                    "MCP server `{server}` is service `{id}`: `{base}` is reserved or taken"
+                ));
+            }
+            services.insert(
+                id.clone(),
+                json!({ "access": ["read", "write"], "via": { "mcp": server }, "tools": [] }),
+            );
+            id
+        });
+        services[id.as_str()]["tools"]
             .as_array_mut()
             .expect("tools")
             .push(tool.into());
@@ -476,20 +549,61 @@ fn valid_pattern(argv: &[String]) -> bool {
     })
 }
 
-/// Claude Code path rule → placeholder path. No argument means the whole working directory.
-fn claude_path(arg: Option<&str>, warnings: &mut Vec<String>) -> String {
-    match arg {
+/// Claude Code path rule → placeholder path. No argument means the whole working directory;
+/// `/x` is relative to the project root, `//x` is absolute (`None`: no portable equivalent).
+fn claude_path(arg: Option<&str>) -> Option<String> {
+    let path = match arg {
         None | Some("" | "*" | "**") => "$WORK_DIR/**".into(),
+        Some(p) if p.starts_with("//") => return None,
         Some(p) if p.starts_with("~/") => format!("$USER_HOME/{}", &p[2..]),
         Some(p) if p.starts_with("./") => format!("$WORK_DIR/{}", &p[2..]),
-        Some(p) if p.starts_with('/') => {
-            warnings.push(format!(
-                "absolute path rule `{p}` is not portable; narrowed to $WORK_DIR/**"
-            ));
-            "$WORK_DIR/**".into()
-        }
+        Some("/") => "$REPO_ROOT/**".into(),
+        Some(p) if p.starts_with('/') => format!("$REPO_ROOT{p}"),
         Some(p) => format!("$WORK_DIR/{p}"),
+    };
+    (!path.split('/').any(|seg| seg == "..")).then_some(path)
+}
+
+/// A lowercase DNS name of at least two labels; the last starts with a letter (no IP addresses).
+fn dns_name(host: &str) -> bool {
+    let labels: Vec<&str> = host.split('.').collect();
+    labels.len() >= 2
+        && labels.iter().all(|l| {
+            (1..=63).contains(&l.len())
+                && !l.starts_with('-')
+                && !l.ends_with('-')
+                && l.bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        })
+        && labels[labels.len() - 1].starts_with(|c: char| c.is_ascii_lowercase())
+}
+
+/// Grants in `after` that `before` lacks, as `path: value` lines (pins and provenance ignored).
+fn added_grants(before: &Value, after: &Value) -> Vec<String> {
+    fn flat(v: &Value, at: &str, out: &mut Vec<String>) {
+        match v {
+            Value::Object(m) => {
+                for (k, v) in m {
+                    if !(at.is_empty() && (k == "files" || k == "hardened-by")) {
+                        let at = if at.is_empty() {
+                            k.clone()
+                        } else {
+                            format!("{at}.{k}")
+                        };
+                        flat(v, &at, out);
+                    }
+                }
+            }
+            Value::Array(items) => items.iter().for_each(|v| flat(v, at, out)),
+            Value::String(s) => out.push(format!("{at}: {s}")),
+            other => out.push(format!("{at}: {other}")),
+        }
     }
+    let (mut old, mut new) = (Vec::new(), Vec::new());
+    flat(before, "", &mut old);
+    flat(after, "", &mut new);
+    new.retain(|g| !old.contains(g));
+    new
 }
 
 /// Split an `allowed-tools` string on spaces/commas outside parentheses.
@@ -533,10 +647,8 @@ mod tests {
         let tools = json!(
             "Read Edit(./docs/**) Edit(~/.cache/x) Bash Bash(git status) Bash(git commit:*) Bash(git config:*) Bash(npm run:*) Bash(jq *) WebFetch(domain:docs.rs) WebSearch mcp__github__get_issue mcp__slack Task"
         );
-        let p = policy::normalize(&to_contract(&from_allowed_tools(
-            Some(&tools),
-            &mut warnings,
-        )));
+        let flat = from_allowed_tools(Some(&tools), &mut warnings);
+        let p = policy::normalize(&to_contract(&flat, &mut warnings));
         assert_eq!(
             p,
             json!({
@@ -676,5 +788,146 @@ mod tests {
             "version: \"0.6.0\"\ncapabilities:\n  read: [\"$REPO_ROOT/**\"]\n  services:\n    forge: { access: [\"read\"] }\nfiles:\n  SKILL.md: \"sha256:x\"\n  \"a b.md\": \"sha256:y\"\nhardened-by: { tool: \"amboss@1\" }\n"
         );
         assert_eq!(skill::parse_manifest(&yaml).unwrap(), m);
+    }
+
+    fn caps(tools: &str) -> (Value, Vec<String>) {
+        let mut warnings = Vec::new();
+        let flat = from_allowed_tools(Some(&json!(tools)), &mut warnings);
+        (to_contract(&flat, &mut warnings), warnings)
+    }
+
+    #[test]
+    fn keeps_distinct_mcp_servers_apart() {
+        let (c, w) =
+            caps("mcp__my_server__read_thing mcp__my-server__delete_all mcp__forge__x mcp__a__y");
+        assert_eq!(
+            c["services"],
+            json!({
+                "my-server": { "access": ["read", "write"], "via": { "mcp": "my_server" }, "tools": ["read_thing"] },
+                "my-server-2": { "access": ["read", "write"], "via": { "mcp": "my-server" }, "tools": ["delete_all"] },
+                "forge-2": { "access": ["read", "write"], "via": { "mcp": "forge" }, "tools": ["x"] },
+                "a": { "access": ["read", "write"], "via": { "mcp": "a" }, "tools": ["y"] }
+            })
+        );
+        assert_eq!(w.len(), 2, "{w:?}");
+    }
+
+    #[test]
+    fn network_takes_only_exact_hosts() {
+        let (c, w) = caps(
+            "WebFetch(domain:public) WebFetch(domain:localhost) WebFetch(domain:example.com:22) WebFetch(domain:*.example.com) WebFetch(domain:{x}.a.com) WebFetch(domain:1.2.3.4) WebFetch(domain:Docs.RS)",
+        );
+        assert_eq!(c["network"], json!(["docs.rs"]));
+        assert_eq!(w.len(), 6, "{w:?}");
+    }
+
+    #[test]
+    fn maps_absolute_paths_without_widening() {
+        let (c, w) = caps("Edit(/src/**) Read(//etc/hosts) Read(../x) Edit(//tmp/**)");
+        assert_eq!(c, json!({ "write": ["$REPO_ROOT/src/**"] }));
+        assert_eq!(w.len(), 3, "{w:?}");
+    }
+
+    #[test]
+    fn quotes_ambiguous_yaml_keys() {
+        let keys = [
+            "0x10", "0o17", "1e3", "true", "null", "1.50", "on", "Yes", "~", ".inf", "a:b",
+        ];
+        let mut m = Map::new();
+        for k in keys {
+            m.insert(k.into(), json!("v"));
+        }
+        let v = json!({ "files": m });
+        let yaml = to_yaml(&v);
+        for k in keys {
+            assert!(yaml.contains(&format!("\"{k}\": ")), "{yaml}");
+        }
+        assert_eq!(skill::parse_manifest(&yaml).unwrap(), v);
+    }
+
+    #[test]
+    fn unverified_output_is_not_written() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (src, out) = (tmp.path().join("src"), tmp.path().join("out"));
+        fs::create_dir_all(&src).unwrap();
+        let skill_md = "---\nname: demo\ndescription: d\n---\n";
+        fs::write(src.join("SKILL.md"), skill_md).unwrap();
+        fs::write(src.join("a.md"), "a").unwrap();
+        let files = ["SKILL.md".to_string(), "a.md".to_string()];
+        let err = write_out(&src, &out, &files, skill_md, "version: \"0.6.0\"\n").unwrap_err();
+        assert!(err.to_string().contains("does not verify"), "{err}");
+        assert_eq!(
+            fs::read_dir(tmp.path()).unwrap().count(),
+            1,
+            "out or a temp dir is left"
+        );
+    }
+
+    #[test]
+    fn drops_servers_amboss_cannot_reach() {
+        let (c, w) = caps("mcp__~~chat__send mcp__amboss__x");
+        assert!(c.get("services").is_none());
+        assert_eq!(w.len(), 2, "{w:?}");
+        let mut w = Vec::new();
+        to_contract(&json!({ "mcp": ["noslash"] }), &mut w);
+        assert_eq!(w.len(), 1);
+    }
+
+    #[test]
+    fn warns_on_unusable_allowed_tools() {
+        let mut w = Vec::new();
+        from_allowed_tools(Some(&json!({ "Read": true })), &mut w);
+        assert_eq!(w.len(), 1);
+    }
+
+    #[test]
+    fn lists_grants_the_agent_added() {
+        let before = json!({ "version": "0.6.0", "capabilities": { "read": ["$WORK_DIR/**"] }, "files": { "a": "x" } });
+        let after = json!({
+            "version": "0.6.0", "context": "conversation",
+            "capabilities": { "read": ["$WORK_DIR/**"], "run": ["project-code"], "git": ["read", "push"] },
+            "files": { "b": "y" }
+        });
+        assert_eq!(
+            added_grants(&before, &after),
+            [
+                "context: conversation",
+                "capabilities.run: project-code",
+                "capabilities.git: read",
+                "capabilities.git: push"
+            ]
+        );
+    }
+
+    #[test]
+    fn keeps_disable_model_invocation() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (src, out) = (tmp.path().join("src"), tmp.path().join("out"));
+        fs::create_dir_all(&src).unwrap();
+        fs::write(
+            src.join("SKILL.md"),
+            "---\nname: demo\ndescription: d\ndisable-model-invocation: true\nuser-invocable: false\n---\n",
+        )
+        .unwrap();
+        let report = harden(&src, &out, &Options::default()).unwrap();
+        assert_eq!(
+            report.warnings,
+            ["dropped frontmatter key `user-invocable`"]
+        );
+        let fm = skill::frontmatter(&fs::read_to_string(out.join("SKILL.md")).unwrap()).unwrap();
+        assert_eq!(fm["disable-model-invocation"], true);
+        // Any other value is dropped, not kept for `check_dir` to refuse.
+        let (src, out) = (tmp.path().join("src2"), tmp.path().join("out2"));
+        fs::create_dir_all(&src).unwrap();
+        fs::write(
+            src.join("SKILL.md"),
+            "---\nname: demo\ndescription: d\ndisable-model-invocation: false\n---\n",
+        )
+        .unwrap();
+        let report = harden(&src, &out, &Options::default()).unwrap();
+        assert_eq!(
+            report.warnings,
+            ["dropped frontmatter key `disable-model-invocation`"]
+        );
     }
 }

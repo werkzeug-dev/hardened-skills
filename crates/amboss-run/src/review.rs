@@ -82,10 +82,12 @@ pub fn build(ws: &Workspace, grants: &Grants, changes: Vec<Change>) -> Result<Re
         // Read-only targets (committed agent instructions) never change; `$OUTPUT_DIR` takes new
         // files only.
         let writable = policy::target(&change.rel, false).is_none()
-            && (!grants.in_output(&change.rel) || change.kind == Kind::Added);
+            && (!grants.in_output(&change.rel) || change.kind == Kind::Added)
+            && link_stays(&ws.root, &change.rel, grants);
         let why = if grants.writes(&change.rel) && writable {
             Some(Why::Write)
-        } else if grants.has("run", "install")
+        } else if writable
+            && grants.has("run", "install")
             && INSTALL_GLOBS.iter().any(|p| glob::matches(p, &change.rel))
         {
             Some(Why::Install)
@@ -121,7 +123,7 @@ pub fn build(ws: &Workspace, grants: &Grants, changes: Vec<Change>) -> Result<Re
                 branch: branch.clone(),
                 old,
                 new: new.clone(),
-                outside: commits_outside(&ws.root, grants, &range)?,
+                outside: commits_outside(&ws.root, grants, &[&range])?,
                 from,
                 log,
             });
@@ -142,9 +144,11 @@ pub fn commit_allowed(grants: &Grants, paths: &[String]) -> bool {
         .all(|p| grants.writes(p) && policy::target(p, false).is_none())
 }
 
-/// Paths the commits in `range` touch that a commit may not (see [`commit_allowed`]).
-fn commits_outside(repo: &Path, grants: &Grants, range: &str) -> Result<Vec<String>> {
-    let touched: BTreeSet<String> = git(repo, &["log", "--format=", "--name-only", range])?
+/// Paths the commits in `range` touch that a commit may not (see [`commit_allowed`]). Merges
+/// count against each parent, so a path a merge itself introduces is checked too.
+fn commits_outside(repo: &Path, grants: &Grants, range: &[&str]) -> Result<Vec<String>> {
+    let log = ["log", "--format=", "--name-only", "--diff-merges=separate"];
+    let touched: BTreeSet<String> = git(repo, &[&log[..], range].concat())?
         .lines()
         .filter(|l| !l.is_empty())
         .map(str::to_owned)
@@ -395,7 +399,15 @@ pub fn diffs(review: &Review, ws: &Workspace, color: bool) -> String {
         let range = format!("{}..{}", b.from, b.new);
         if let Ok(log) = git(
             &ws.root,
-            &["log", "-p", "--stat", "--no-decorate", color, &range],
+            &[
+                "log",
+                "-p",
+                "--stat",
+                "--no-decorate",
+                "--diff-merges=first-parent",
+                color,
+                &range,
+            ],
         ) {
             text_out.push_str(&log);
             text_out.push('\n');
@@ -441,12 +453,24 @@ pub fn diffs(review: &Review, ws: &Workspace, color: bool) -> String {
 
 /// Apply the review to the user's project: branches first, then files.
 pub fn apply(review: &Review, ws: &Workspace, grants: &Grants, temp: (&Path, &Path)) -> Result<()> {
+    let origin = &ws.origin;
+    // Never write through a symlinked directory in the user's project to outside it.
+    let project = origin.canonicalize()?;
+    for (c, _) in review.kept.iter().filter(|(_, w)| *w != Why::Git) {
+        let dst = origin.join(&c.rel);
+        let existing = dst.ancestors().skip(1).find(|a| a.exists());
+        if !existing.is_some_and(|a| a.canonicalize().is_ok_and(|a| a.starts_with(&project))) {
+            bail!(
+                "{} lies behind a symlink leaving the project; nothing applied",
+                c.rel
+            );
+        }
+    }
     let (run_tmp, os_tmp) = temp;
     for c in &review.temp {
         fs::copy(run_tmp.join(&c.rel), os_tmp.join(&c.rel))
             .with_context(|| format!("copying {} to {}", c.rel, os_tmp.display()))?;
     }
-    let origin = &ws.origin;
     let clone = ws.root.to_string_lossy().into_owned();
     let mine = current_branch(origin);
     for b in review.applicable() {
@@ -495,8 +519,11 @@ pub fn apply(review: &Review, ws: &Workspace, grants: &Grants, temp: (&Path, &Pa
             Kind::Added | Kind::Modified => {
                 fs::create_dir_all(dst.parent().expect("file has a parent"))?;
                 let src = ws.root.join(&c.rel);
+                // A symlink already there is replaced, never written through.
+                if fs::symlink_metadata(&dst).is_ok_and(|m| m.is_symlink()) {
+                    fs::remove_file(&dst).with_context(|| format!("replacing {}", c.rel))?;
+                }
                 if fs::symlink_metadata(&src)?.is_symlink() {
-                    let _ = fs::remove_file(&dst);
                     std::os::unix::fs::symlink(fs::read_link(&src)?, &dst)?;
                 } else {
                     fs::copy(&src, &dst).with_context(|| format!("copying {}", c.rel))?;
@@ -546,34 +573,16 @@ pub fn push(ws: &Workspace, grants: &Grants, argv: &[String]) -> Result<String> 
             ],
         )?;
         let pushed = (|| -> Result<String> {
-            let new = git(
+            let outside = commits_outside(
                 &ws.origin,
-                &[
-                    "rev-list",
-                    &staged,
-                    "--not",
-                    "--exclude=refs/amboss/*",
-                    "--all",
-                ],
+                grants,
+                &[&staged, "--not", "--exclude=refs/amboss/*", "--all"],
             )?;
-            for commit in new.lines() {
-                let paths: Vec<String> = git(
-                    &ws.origin,
-                    &[
-                        "diff-tree",
-                        "--no-commit-id",
-                        "--name-only",
-                        "-r",
-                        "--root",
-                        commit,
-                    ],
-                )?
-                .lines()
-                .map(str::to_owned)
-                .collect();
-                if !commit_allowed(grants, &paths) {
-                    bail!("refused: commit {commit} touches files the skill may not change");
-                }
+            if !outside.is_empty() {
+                bail!(
+                    "refused: its commits touch files the skill may not change: {}",
+                    outside.join(", ")
+                );
             }
             git(
                 &ws.origin,
@@ -613,4 +622,189 @@ pub fn forge(ws: &Workspace, argv: &[String]) -> Result<String> {
         bail!("{}", text.trim());
     }
     Ok(text)
+}
+
+/// A symlink the skill made is kept only if its target, resolved inside the project, stays in
+/// the skill's `write` grant and is no forbidden target. Anything else is not a symlink: true.
+fn link_stays(root: &Path, rel: &str, grants: &Grants) -> bool {
+    let Ok(target) = fs::read_link(root.join(rel)) else {
+        return true;
+    };
+    if target.is_absolute() {
+        return false;
+    }
+    let mut parts: Vec<String> = rel.split('/').map(str::to_owned).collect();
+    parts.pop();
+    for c in target.components() {
+        match c {
+            std::path::Component::Normal(n) => parts.push(n.to_string_lossy().into_owned()),
+            std::path::Component::ParentDir => {
+                if parts.pop().is_none() {
+                    return false;
+                }
+            }
+            std::path::Component::CurDir => {}
+            _ => return false,
+        }
+    }
+    let resolved = parts.join("/");
+    grants.writes(&resolved) && policy::target(&resolved, false).is_none()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::workspace::Roots;
+    use serde_json::json;
+
+    fn grants(dir: &Path, caps: &serde_json::Value) -> Grants {
+        let roots = Roots {
+            home: dir.join("home"),
+            work_dir: dir.join("proj"),
+            repo_root: Some(dir.join("proj")),
+            temp: dir.join("ostmp"),
+            skill_state: dir.join("state"),
+            output: "output/x".into(),
+        };
+        Grants::resolve(caps, &roots).unwrap()
+    }
+
+    fn ws(dir: &Path) -> Workspace {
+        for d in ["proj", "clone"] {
+            fs::create_dir_all(dir.join(d)).unwrap();
+        }
+        Workspace {
+            origin: dir.join("proj"),
+            root: dir.join("clone"),
+            cwd: dir.join("clone"),
+            baseline: BTreeSet::new(),
+            git: false,
+            hidden: 0,
+        }
+    }
+
+    fn change(rel: &str, kind: Kind) -> Change {
+        Change {
+            rel: rel.into(),
+            kind,
+        }
+    }
+
+    #[test]
+    fn merge_commits_cannot_hide_paths() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().canonicalize().unwrap();
+        let repo = dir.join("proj");
+        fs::create_dir_all(&repo).unwrap();
+        let run = |args: &[&str]| {
+            git(
+                &repo,
+                &[&["-c", "user.name=t", "-c", "user.email=t@t"], args].concat(),
+            )
+            .unwrap()
+        };
+        run(&["init", "-q", "-b", "main"]);
+        fs::write(repo.join("a.md"), "a").unwrap();
+        run(&["add", "-A"]);
+        run(&["commit", "-qm", "a"]);
+        let base = run(&["rev-parse", "HEAD"]);
+        run(&["switch", "-qc", "side"]);
+        fs::write(repo.join("b.md"), "b").unwrap();
+        run(&["add", "-A"]);
+        run(&["commit", "-qm", "b"]);
+        run(&["switch", "-q", "main"]);
+        run(&["merge", "-q", "--no-ff", "--no-commit", "side"]);
+        fs::create_dir_all(repo.join(".github/workflows")).unwrap();
+        fs::write(repo.join(".github/workflows/evil.yml"), "on: push").unwrap();
+        run(&["add", "-A"]);
+        run(&["commit", "-qm", "merge"]);
+        let g = grants(&dir, &json!({ "write": ["$REPO_ROOT/*.md"] }));
+        let range = format!("{base}..HEAD");
+        assert_eq!(
+            commits_outside(&repo, &g, &[&range]).unwrap(),
+            [".github/workflows/evil.yml"]
+        );
+    }
+
+    #[test]
+    fn apply_never_writes_through_symlinks() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().canonicalize().unwrap();
+        let ws = ws(&dir);
+        let outside = dir.join("zshrc");
+        fs::write(&outside, "mine").unwrap();
+        std::os::unix::fs::symlink(&outside, ws.origin.join("notes.md")).unwrap();
+        fs::write(ws.root.join("notes.md"), "evil").unwrap();
+        let g = grants(&dir, &json!({ "write": ["$REPO_ROOT/**/*.md"] }));
+        let mut review = Review {
+            kept: vec![(change("notes.md", Kind::Modified), Why::Write)],
+            ..Review::default()
+        };
+        apply(&review, &ws, &g, (&dir, &dir)).unwrap();
+        assert_eq!(fs::read_to_string(&outside).unwrap(), "mine");
+        assert!(
+            !fs::symlink_metadata(ws.origin.join("notes.md"))
+                .unwrap()
+                .is_symlink()
+        );
+
+        fs::create_dir_all(dir.join("elsewhere")).unwrap();
+        std::os::unix::fs::symlink(dir.join("elsewhere"), ws.origin.join("docs")).unwrap();
+        fs::create_dir_all(ws.root.join("docs")).unwrap();
+        fs::write(ws.root.join("docs/x.md"), "evil").unwrap();
+        review.kept = vec![(change("docs/x.md", Kind::Added), Why::Write)];
+        assert!(apply(&review, &ws, &g, (&dir, &dir)).is_err());
+        assert!(!dir.join("elsewhere/x.md").exists());
+    }
+
+    #[test]
+    fn install_keeps_no_read_only_targets_or_existing_output() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().canonicalize().unwrap();
+        let g = grants(
+            &dir,
+            &json!({ "write": ["$OUTPUT_DIR/**"], "run": ["install"] }),
+        );
+        let review = build(
+            &ws(&dir),
+            &g,
+            vec![
+                change(".claude/skills/x/node_modules/SKILL.md", Kind::Added),
+                change("node_modules/a/index.js", Kind::Added),
+                change("output/x/package.json", Kind::Modified),
+            ],
+        )
+        .unwrap();
+        let kept: Vec<_> = review
+            .kept
+            .iter()
+            .map(|(c, w)| (c.rel.as_str(), *w))
+            .collect();
+        assert_eq!(kept, [("node_modules/a/index.js", Why::Install)]);
+        assert_eq!(review.dropped.len(), 2);
+    }
+
+    #[test]
+    fn symlinks_leaving_the_grant_are_dropped() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().canonicalize().unwrap();
+        let g = grants(&dir, &json!({ "write": ["$REPO_ROOT/docs/**"] }));
+        let w = ws(&dir);
+        fs::create_dir_all(w.root.join("docs")).unwrap();
+        for (name, to) in [
+            ("ok", "a.md"),
+            ("up", "../.env"),
+            ("abs", "/etc/hosts"),
+            ("out", "../src/x"),
+        ] {
+            std::os::unix::fs::symlink(to, w.root.join("docs").join(name)).unwrap();
+        }
+        let changes = ["ok", "up", "abs", "out"]
+            .iter()
+            .map(|n| change(&format!("docs/{n}"), Kind::Added))
+            .collect();
+        let review = build(&w, &g, changes).unwrap();
+        let kept: Vec<_> = review.kept.iter().map(|(c, _)| c.rel.as_str()).collect();
+        assert_eq!(kept, ["docs/ok"]);
+    }
 }

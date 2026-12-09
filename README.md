@@ -177,9 +177,15 @@ Two caveats:
   implements the contract, for example through `amboss-run`.
 - **Claude Code-only frontmatter is rejected.** Uploads allow only `name`, `description`, `license`,
   `compatibility`, `metadata` and `allowed-tools`, and `name` may not contain `claude` or `anthropic`.
-  Skills that use keys like `disable-model-invocation` or `argument-hint` (22 and 4 of the registry
-  skills, inherited from upstream), or are named like `claude-handoff`, are Claude Code skills; amboss
-  does not rewrite them, because that would change their behavior and break their digests.
+  Registry skills that set `disable-model-invocation` (22, inherited from upstream), or are named
+  like `claude-handoff`, are Claude Code skills. `amboss harden` keeps that key but drops any key
+  the contract does not allow (such as `argument-hint`) with a warning; that changes the `SKILL.md`
+  digest, not the instructions.
+
+`$TEMP_DIR` is a private directory amboss creates inside the OS temp directory. Skills that say
+`$TMPDIR` are pointed there: isolated runs set `TMPDIR` to the run's private temp, and in the
+user's session a write directly in the OS temp directory is refused with the `$TEMP_DIR` path to
+use instead.
 
 ## Layout
 

@@ -473,6 +473,27 @@
       "valid": false,
       "rule": "service-credentials",
       "spec": "README.md#service-credentials"
+    },
+    {
+      "id": "local-app-database-port",
+      "manifest": "version: \"0.6.0\"\ncontext: \"conversation\"\ncapabilities: {\"services\": {\"pg\": {\"access\": [\"read\"], \"via\": {\"http\": [\"localhost:5432\"]}}}}\nfiles: {\"SKILL.md\": \"sha256:0000000000000000000000000000000000000000000000000000000000000000\"}\nhardened-by: {\"tool\": \"test\"}\n",
+      "valid": false,
+      "rule": "local-ports",
+      "spec": "README.md#local-apps"
+    },
+    {
+      "id": "local-app-debugger-port",
+      "manifest": "version: \"0.6.0\"\ncontext: \"conversation\"\ncapabilities: {\"services\": {\"dbg\": {\"access\": [\"read\"], \"via\": {\"mcp\": \"https://localhost:9222/mcp\"}, \"tools\": [\"eval\"]}}}\nfiles: {\"SKILL.md\": \"sha256:0000000000000000000000000000000000000000000000000000000000000000\"}\nhardened-by: {\"tool\": \"test\"}\n",
+      "valid": false,
+      "rule": "local-ports",
+      "spec": "README.md#local-apps"
+    },
+    {
+      "id": "duplicate-credential-name",
+      "manifest": "version: \"0.6.0\"\ncontext: \"conversation\"\ncapabilities: {\"services\": {\"x\": {\"access\": [\"read\"], \"via\": {\"http\": [\"a.example.com\", \"b.example.com\"]}, \"credentials\": [{\"name\": \"K\", \"host\": \"a.example.com\", \"header\": \"Authorization\"}, {\"name\": \"K\", \"host\": \"b.example.com\", \"header\": \"Authorization\"}]}}}\nfiles: {\"SKILL.md\": \"sha256:0000000000000000000000000000000000000000000000000000000000000000\"}\nhardened-by: {\"tool\": \"test\"}\n",
+      "valid": false,
+      "rule": "service-credentials",
+      "spec": "README.md#service-credentials"
     }
   ]
 }

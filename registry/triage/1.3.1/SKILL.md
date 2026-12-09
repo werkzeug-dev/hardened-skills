@@ -1,6 +1,7 @@
 ---
 name: triage
 description: Move issues and external PRs through a state machine of triage roles, categorise, verify, grill if needed, and write agent-ready briefs.
+disable-model-invocation: true
 hardened:
   version: "0.6.0"
   asks: true
@@ -17,9 +18,12 @@ hardened:
     run: ["project-code"]
     services:
       forge: { access: ["read", "write"] }
+  rationale:
+    git: "Checks out a pull request's branch to verify it; never commits or rewrites history."
+    services: "Reads issues and pull requests; writes only comments and labels on issues and triaged pull requests, never opens, merges or pushes to them."
   skills: ["grilling", "domain-modeling"]
   files:
-    SKILL.md: "sha256:94383c7d99ec5718f96f1bb62be1f55043f4fc5281c2a2a1e988d3e58327f28d"
+    SKILL.md: "sha256:917b0baf74be583e74f110857ed45df2766617f75c00baf61fd136d7af515edf"
     AGENT-BRIEF.md: "sha256:7f5f87fed3033df1b06e083c480f3e847b1fbb0647746b8a4c6a50f9f26ef44f"
     LICENSE: "sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"
     OUT-OF-SCOPE.md: "sha256:1fbf9b432130c6380aa65813b55553cfda150309b27c595e183f8e335b8a190d"

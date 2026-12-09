@@ -1,6 +1,7 @@
 ---
 name: setup-matt-pocock-skills
 description: "Configure this repo for the engineering skills: set up its issue tracker, triage label vocabulary, and domain doc layout. Run once before first use of the other engineering skills."
+disable-model-invocation: true
 hardened:
   version: "0.6.0"
   context: "conversation"
@@ -16,8 +17,10 @@ hardened:
     git: ["read"]
     services:
       forge: { access: ["read", "write"] }
+  rationale:
+    services: "Reads issues and creates the tracker's labels; issues only; never opens, merges or comments on pull requests."
   files:
-    SKILL.md: "sha256:d03cc9cbdb1d4b85386f314799f3e8f876c480df50ccee1c7a34642c44321907"
+    SKILL.md: "sha256:f148858ffb7f63c03c06fca06e6fdb1d91a35c6b293244b8fdfacd5f4cc028c4"
     LICENSE: "sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"
     agents/openai.yaml: "sha256:9527de0110541c45712319025155aeab8dc7d77c6ed6e5e83271bab1851ab939"
     domain.md: "sha256:593a7042218689f1d24df89df14eaf0a20e19e0d0a7d479a01947ac78f0784b9"

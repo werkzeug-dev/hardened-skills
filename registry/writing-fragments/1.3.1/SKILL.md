@@ -1,6 +1,7 @@
 ---
 name: writing-fragments
 description: "Writing, explore: mine raw fragments, no structure yet."
+disable-model-invocation: true
 hardened:
   version: "0.6.0"
   context: "conversation"
@@ -13,7 +14,7 @@ hardened:
   capabilities:
     write: ["$WORK_DIR/**/*.md"]
   files:
-    SKILL.md: "sha256:3f1821cc143dfd4a63247959527ac24a157a681ef689fa4fe46139d82731a181"
+    SKILL.md: "sha256:298b0edd23df229183630de592ed8aa4289233560f2040691f6eb77caeaad4ea"
     LICENSE: "sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"
     agents/openai.yaml: "sha256:81167f25ee8ea1bb4b4958f12b6702ea972ad31b05e03ec91e39fa4bae0c2641"
   hardened-by: { tool: "amboss@0.1.0", by: "claude" }

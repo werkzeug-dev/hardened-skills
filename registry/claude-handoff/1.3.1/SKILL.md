@@ -1,6 +1,7 @@
 ---
 name: claude-handoff
 description: Hand the current conversation off to a fresh background agent that picks up the work immediately.
+disable-model-invocation: true
 hardened:
   version: "0.6.0"
   context: "conversation"
@@ -16,7 +17,7 @@ hardened:
     tools: ["mktemp **"]
     network: ["api.anthropic.com"]
   files:
-    SKILL.md: "sha256:0711214ca16c5105b9c8b0cd16c9ea47fc33ff6464d093b1cc2cf074202148f7"
+    SKILL.md: "sha256:f86b63c07492dd26835cd285d903b17a8d22eb3049767075848dc7c876b73d9a"
     LICENSE: "sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"
     agents/openai.yaml: "sha256:2308a672978864633286fb9f0792b08657e501426b3f7883fc418d5d2eac5eb0"
   hardened-by: { tool: "amboss@0.1.0", by: "claude" }

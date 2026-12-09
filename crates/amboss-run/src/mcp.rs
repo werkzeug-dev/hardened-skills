@@ -24,13 +24,20 @@ pub struct Server {
 }
 
 impl Server {
-    /// What consent binds to: the command and its arguments.
+    /// What consent binds to: the command, its arguments and a digest of its environment (which
+    /// selects accounts and holds secrets, so it is not shown).
     #[must_use]
     pub fn identity(&self) -> String {
-        std::iter::once(self.command.as_str())
+        let mut id = std::iter::once(self.command.as_str())
             .chain(self.args.iter().map(String::as_str))
             .collect::<Vec<_>>()
-            .join(" ")
+            .join(" ");
+        if !self.env.is_empty() {
+            let env = serde_json::to_string(&self.env).unwrap_or_default();
+            let digest = amboss_core::skill::digest(env.as_bytes());
+            id = format!("{id} (env {})", &digest[..19]);
+        }
+        id
     }
 }
 
@@ -173,13 +180,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn identity_is_the_command_line() {
-        let server = Server {
+    fn identity_is_the_command_line_and_env() {
+        let mut server = Server {
             command: "gh-mcp".into(),
             args: vec!["serve".into(), "--read-only".into()],
-            env: BTreeMap::from([("TOKEN".into(), "x".into())]),
+            env: BTreeMap::new(),
         };
         assert_eq!(server.identity(), "gh-mcp serve --read-only");
+        server.env.insert("TOKEN".into(), "secret-a".into());
+        let a = server.identity();
+        assert!(a.starts_with("gh-mcp serve --read-only (env sha256:") && !a.contains("secret"));
+        server.env.insert("TOKEN".into(), "secret-b".into());
+        assert_ne!(server.identity(), a);
     }
 
     #[test]

@@ -1,5 +1,5 @@
 {
-  "description": "What the harness does before a run, given the consent record (`before`) and the skill now (`after`): `none` (run), `notify` (tell the user, may run), `ask` (ask again). Records also carry `activation`. `instructions` stands for the digests of SKILL.md and other files; `skills` maps listed skills to the manifest digest they resolved to; `mcp` maps each MCP server the skill uses to the configured server's identity (command or URL).",
+  "description": "What the harness does before a run, given the consent record (`before`) and the skill now (`after`): `none` (run), `notify` (tell the user, may run), `ask` (ask again). Records also carry `activation`. `manifest` stands for the manifest digest and `instructions` for the digests of SKILL.md and other files (a change asks again unless `signer` is a verified signer, unchanged, and the risk class is read-only or local-write); `skills` maps listed skills to the manifest digest they resolved to; `mcp` maps each MCP server the skill uses to the configured server's identity (command or URL).",
   "cases": [
     {
       "id": "unchanged",
@@ -302,7 +302,8 @@
         "skills": {},
         "activation": "invoked"
       },
-      "expect": "notify"
+      "expect": "ask",
+      "note": "unsigned: a changed manifest asks again"
     },
     {
       "id": "callee-changed",
@@ -336,7 +337,7 @@
         },
         "activation": "invoked"
       },
-      "expect": "notify"
+      "expect": "ask"
     },
     {
       "id": "same-grants-resolve-elsewhere",
@@ -626,9 +627,6 @@
       },
       "after": {
         "capabilities": {
-          "run": [
-            "project-code"
-          ],
           "tools": [
             "ffmpeg **"
           ]
@@ -640,7 +638,8 @@
         "skills": {},
         "activation": "invoked"
       },
-      "expect": "none"
+      "expect": "none",
+      "note": "patterns alongside project-code are invalid; dropping project-code for a pattern narrows"
     },
     {
       "id": "project-code-covers-scripts",
@@ -1083,7 +1082,7 @@
             "$REPO_ROOT/docs/**"
           ]
         },
-        "context": "isolated",
+        "context": "conversation",
         "asks": false,
         "signer": null,
         "instructions": "v1",
@@ -1096,12 +1095,381 @@
             "$REPO_ROOT/docs/**"
           ]
         },
-        "context": "isolated",
+        "context": "conversation",
         "asks": false,
         "signer": null,
         "instructions": "v1",
         "skills": {},
         "activation": "session"
+      },
+      "expect": "ask"
+    },
+    {
+      "id": "signed-low-class-files-changed",
+      "before": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": "https://github.com/o",
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "after": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": "https://github.com/o",
+        "instructions": "v2",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "expect": "notify",
+      "note": "verified signature from the consented signer, risk class local-write"
+    },
+    {
+      "id": "signed-exec-class-files-changed",
+      "before": {
+        "capabilities": {
+          "run": [
+            "project-code"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": "https://github.com/o",
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "after": {
+        "capabilities": {
+          "run": [
+            "project-code"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": "https://github.com/o",
+        "instructions": "v2",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "expect": "ask"
+    },
+    {
+      "id": "manifest-only-changed",
+      "before": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked",
+        "manifest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "after": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked",
+        "manifest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "expect": "ask"
+    },
+    {
+      "id": "single-star-does-not-cover-double-star",
+      "before": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/*"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "after": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "expect": "ask"
+    },
+    {
+      "id": "dir-star-does-not-cover-dir-double-star",
+      "before": {
+        "capabilities": {
+          "read": [
+            "$REPO_ROOT/docs/*"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "after": {
+        "capabilities": {
+          "read": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "expect": "ask"
+    },
+    {
+      "id": "star-segment-does-not-cover-any-depth",
+      "before": {
+        "capabilities": {
+          "read": [
+            "$REPO_ROOT/*/SKILL.md"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "after": {
+        "capabilities": {
+          "read": [
+            "$REPO_ROOT/**/SKILL.md"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "expect": "ask"
+    },
+    {
+      "id": "optional-service-bound-later",
+      "before": {
+        "capabilities": {
+          "services": {
+            "github": {
+              "access": [
+                "read"
+              ],
+              "via": {
+                "mcp": "github"
+              },
+              "tools": [
+                "get_issue"
+              ],
+              "optional": true
+            }
+          }
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked",
+        "mcp": {}
+      },
+      "after": {
+        "capabilities": {
+          "services": {
+            "github": {
+              "access": [
+                "read"
+              ],
+              "via": {
+                "mcp": "github"
+              },
+              "tools": [
+                "get_issue"
+              ],
+              "optional": true
+            }
+          }
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked",
+        "mcp": {
+          "github": "gh-mcp serve"
+        }
+      },
+      "expect": "ask",
+      "note": "an optional service skipped at consent is a new binding when it is bound later"
+    },
+    {
+      "id": "credential-host-changed",
+      "before": {
+        "capabilities": {
+          "services": {
+            "convex": {
+              "access": [
+                "read"
+              ],
+              "via": {
+                "http": [
+                  "api.convex.dev",
+                  "upload.convex.dev"
+                ]
+              },
+              "credentials": [
+                {
+                  "name": "CONVEX_KEY",
+                  "host": "api.convex.dev",
+                  "header": "Authorization"
+                }
+              ]
+            }
+          }
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "after": {
+        "capabilities": {
+          "services": {
+            "convex": {
+              "access": [
+                "read"
+              ],
+              "via": {
+                "http": [
+                  "api.convex.dev",
+                  "upload.convex.dev"
+                ]
+              },
+              "credentials": [
+                {
+                  "name": "CONVEX_KEY",
+                  "host": "upload.convex.dev",
+                  "header": "Authorization"
+                }
+              ]
+            }
+          }
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "expect": "ask"
+    },
+    {
+      "id": "credential-made-displayable",
+      "before": {
+        "capabilities": {
+          "services": {
+            "convex": {
+              "access": [
+                "read"
+              ],
+              "via": {
+                "http": [
+                  "api.convex.dev",
+                  "upload.convex.dev"
+                ]
+              },
+              "credentials": [
+                {
+                  "name": "CONVEX_KEY",
+                  "host": "api.convex.dev",
+                  "header": "Authorization"
+                }
+              ]
+            }
+          }
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "after": {
+        "capabilities": {
+          "services": {
+            "convex": {
+              "access": [
+                "read"
+              ],
+              "via": {
+                "http": [
+                  "api.convex.dev",
+                  "upload.convex.dev"
+                ]
+              },
+              "credentials": [
+                {
+                  "name": "CONVEX_KEY",
+                  "host": "api.convex.dev",
+                  "header": "Authorization",
+                  "secret": false
+                }
+              ]
+            }
+          }
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
       },
       "expect": "ask"
     }

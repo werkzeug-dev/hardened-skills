@@ -1,6 +1,7 @@
 ---
 name: teach
 description: Teach the user a new skill or concept, within this workspace.
+disable-model-invocation: true
 hardened:
   version: "0.6.0"
   context: "conversation"
@@ -13,7 +14,7 @@ hardened:
   capabilities:
     write: ["$WORK_DIR/**"]
   files:
-    SKILL.md: "sha256:366fb31bb6422b9628d9acf87273abe6ddea5794a423295c0ec9998b761684c6"
+    SKILL.md: "sha256:2141d353ae9765c26b8a32a9ce8e82000d44fcd99dad64cc820bf36453ce4959"
     GLOSSARY-FORMAT.md: "sha256:9b99859ec28437668130d8f2ce5a342938970f8a1ed4fd38c3eab4f4b5fff210"
     LEARNING-RECORD-FORMAT.md: "sha256:701fa34b6748aa89e6c960ffb815257f481a7d77fb2900f9028f7edf3fdd6052"
     LICENSE: "sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"

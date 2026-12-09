@@ -14,6 +14,8 @@ hardened:
     write: ["$REPO_ROOT/.lintstagedrc", "$REPO_ROOT/.prettierrc", "$REPO_ROOT/.husky/**", "$REPO_ROOT/package.json"]
     git: ["read", "local"]
     run: ["project-code", "install"]
+  rationale:
+    git: "Commits the hook setup only; never rewrites history."
   files:
     SKILL.md: "sha256:c9819d7f1e3b198064edc1faa3154224ed67395e9f07f5d3cea4b67cf0a11a98"
     LICENSE: "sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"

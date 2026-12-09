@@ -14,6 +14,8 @@ hardened:
     write: ["$REPO_ROOT/exercises/**"]
     git: ["local"]
     run: ["project-code"]
+  rationale:
+    git: "Moves exercise directories with git mv and commits them; never rewrites history."
   files:
     SKILL.md: "sha256:75f5c9d771606fb9762f16522efc954df11c324f87148d8ff069bce166257de9"
     LICENSE: "sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"

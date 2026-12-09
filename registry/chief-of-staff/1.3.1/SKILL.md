@@ -1,6 +1,7 @@
 ---
 name: chief-of-staff
 description: Pursue a long-running goal in a single session by co-ordinating subagents.
+disable-model-invocation: true
 hardened:
   version: "0.6.0"
   context: "conversation"
@@ -14,7 +15,7 @@ hardened:
     write: ["$REPO_ROOT/**"]
     git: ["read"]
   files:
-    SKILL.md: "sha256:d40c71b9986c9227c898c3650258c59c70798ee0580c8681bb7687e528c047ea"
+    SKILL.md: "sha256:6cc6e47ab5022f3e45e5be0fedbb0f6e645f4f0190d6b0c51c7cd60c2d7c1d98"
     LICENSE: "sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"
     agents/openai.yaml: "sha256:c0f68ed9da6977adc97a791be3bb0830d301b2d27f9c635d92d6f325bffefb83"
   hardened-by: { tool: "amboss@0.1.0", by: "claude" }

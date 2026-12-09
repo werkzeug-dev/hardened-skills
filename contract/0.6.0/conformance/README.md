@@ -23,6 +23,7 @@ as YAML text so parsing rules can be tested too.
 | `forbidden-target` | [lists/forbidden.json](lists/forbidden.json), case-insensitive: hidden targets in `read` or `write`, read-only targets in `write` |
 | `command-capability` | [lists/command-capabilities.json](lists/command-capabilities.json): commands a capability covers must be that capability; `never` entries are invalid everywhere |
 | `vendor-profile` | [Vendor profiles](../README.md#vendor-profiles): `via.cli` and `env` need a profile; this suite carries none yet, so both are refused |
+| `local-ports` | [Local apps](../README.md): `localhost:<port>` routes may not reach the ports in [lists/local-ports.json](lists/local-ports.json) |
 | `service-credentials` | [Service credentials](../README.md#service-credentials): an HTTP credential's `host` is one entry of the route |
 | `skills-self` | a skill listing itself; in these cases the skill under test is named `self` |
 
@@ -42,5 +43,7 @@ A valid manifest passes every rule. An invalid one is rejected by at least the r
 - **manifest + isolated**: additionally passes `decisions.json` in its isolated runs.
 
 The reference implementation checks the manifest layer in
-`crates/amboss-core/tests/contract_060.rs`. The suite is a draft and grows with every finding;
-a case added here is a requirement, not an example.
+`crates/amboss-core/tests/contract_060.rs`, except the `resolution` cases of `paths.json` and
+all of `decisions.json`, which it does not check by machine yet, and the `values.json` cases
+marked `needs: public-suffix-list`, which it skips. The suite is a draft and grows with every
+finding; a case added here is a requirement, not an example.
