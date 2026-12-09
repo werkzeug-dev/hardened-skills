@@ -62,7 +62,7 @@ pub struct Agent {
     /// its own; the run is then not isolated (I3/I5).
     pub shares_user_state: bool,
     /// The caller routes the agent's tool calls to [`gate::check`] and blocks what it denies.
-    /// Without, `commands` and the `git`/`forge` values are not checked one by one (the sandbox
+    /// Without, `tools` and the `git`/`forge` values are not checked one by one (the sandbox
     /// still bounds them), and skills cannot run in the user's session.
     pub checks_tools: bool,
 }
@@ -161,6 +161,7 @@ impl Prepared {
         }
         let skill = Skill::load(skill_dir)?;
         let name = &skill.name;
+        refuse_unsupported(&skill)?;
         if policy::context(&skill.manifest) == "conversation" {
             bail!(
                 "{name} works in the user's conversation (context: conversation), which an isolated \
@@ -178,17 +179,9 @@ run; run it interactively, or let it proceed on assumptions it states"
             .state_root
             .join("skills")
             .join(short_id(name, &skill.identity));
+        roots.output = format!("output/{name}");
         let grants = Grants::resolve(skill.caps(), &roots)?;
-        let mut servers = BTreeMap::new();
-        for server in mcp::granted_servers(skill.caps()) {
-            if server == "amboss" {
-                bail!("{name} uses an MCP server named `amboss`, which is amboss's own");
-            }
-            let Some(config) = opts.servers.get(&server) else {
-                bail!("{name} uses the MCP server `{server}`, which is not available for this run");
-            };
-            servers.insert(server, config.clone());
-        }
+        let servers = user_servers(&skill, &opts.servers)?;
 
         let tmp = tempfile::Builder::new().prefix("amboss-run-").tempdir()?;
         let run_dir = tmp.path().canonicalize()?;
@@ -205,6 +198,7 @@ run; run it interactively, or let it proceed on assumptions it states"
         let record = json!({
             "capabilities": skill.caps(),
             "context": policy::context(&skill.manifest),
+            "activation": policy::activation(&skill.manifest),
             "asks": policy::asks(&skill.manifest),
             "signer": null,
             "instructions": skill::digest(skill.manifest["files"].to_string().as_bytes()),
@@ -677,6 +671,89 @@ impl Skill {
     }
 }
 
+/// Refuse what the contract allows but amboss cannot do yet, rather than do it halfway.
+pub(crate) fn refuse_unsupported(skill: &Skill) -> Result<()> {
+    let caps = skill.caps();
+    let mut why = Vec::new();
+    for tool in policy::strings(&caps["tools"]) {
+        if policy::is_package(&tool) {
+            why.push(format!(
+                "tools {tool}: amboss has no sandboxed package installer yet"
+            ));
+        }
+    }
+    if policy::has(caps, "run", "scripts") {
+        why.push("run: scripts: amboss does not run skill scripts yet".into());
+    }
+    if !policy::strings(&caps["browser"]).is_empty() {
+        why.push("browser: amboss has no browser to drive yet".into());
+    }
+    for host in policy::strings(&caps["network"]) {
+        if host.starts_with("*.") {
+            why.push(format!(
+                "network {host}: amboss does not bundle the Public Suffix List, so it cannot \
+check wildcard hosts"
+            ));
+        } else if host.starts_with('{') {
+            why.push(format!(
+                "network {host}: typed hosts need a consent prompt amboss does not have yet"
+            ));
+        }
+    }
+    for (id, service) in policy::services(caps) {
+        let route = &service["via"];
+        let problem = if service.get("account").is_some() || service.get("repo").is_some() {
+            Some("accounts and targets bound at consent are not supported yet")
+        } else if service.get("credentials").is_some() {
+            Some("amboss cannot store service credentials yet")
+        } else if route.get("http").is_some() {
+            Some("amboss has no HTTP broker yet")
+        } else if route["mcp"]
+            .as_str()
+            .is_some_and(|m| m.starts_with("https://") || m.starts_with("~~"))
+        {
+            Some("amboss reaches only MCP servers from your configuration, by name")
+        } else {
+            None
+        };
+        if let Some(problem) = problem {
+            why.push(format!("services.{id}: {problem}"));
+        }
+    }
+    if why.is_empty() {
+        Ok(())
+    } else {
+        bail!(
+            "amboss cannot run {} yet:\n  {}",
+            skill.name,
+            why.join("\n  ")
+        )
+    }
+}
+
+/// The user's servers for the skill's `via: mcp` services. A missing server refuses the skill,
+/// unless its service is optional: then the service is skipped.
+pub(crate) fn user_servers(
+    skill: &Skill,
+    available: &BTreeMap<String, mcp::Server>,
+) -> Result<BTreeMap<String, mcp::Server>> {
+    let name = &skill.name;
+    let mut servers = BTreeMap::new();
+    for (server, optional) in mcp::granted_servers(skill.caps()) {
+        if server == "amboss" {
+            bail!("{name} uses an MCP server named `amboss`, which is amboss's own");
+        }
+        match available.get(&server) {
+            Some(config) => {
+                servers.insert(server, config.clone());
+            }
+            None if optional => {}
+            None => bail!("{name} uses the MCP server `{server}`, which is not available"),
+        }
+    }
+    Ok(servers)
+}
+
 /// `<name>-<first 12 hex digits of sha256(key)>`.
 fn short_id(name: &str, key: &str) -> String {
     let digest = skill::digest(key.as_bytes());
@@ -927,9 +1004,15 @@ impl Mcp {
         }
         if !self.read_only.contains(&full) {
             let shown = serde_json::to_string_pretty(arguments).unwrap_or_default();
+            let only_reads = if mcp_writes(cfg, server, tool) {
+                ""
+            } else {
+                "\nThis skill may only read through this server: allow it only if the call \
+changes nothing."
+            };
             let question = format!(
                 "{name} wants to call the MCP tool {full} outside the sandbox, with these \
-arguments:\n{shown}"
+arguments:\n{shown}{only_reads}"
             );
             match ui.confirm(&question, true) {
                 Some(Answer::Yes) => {}
@@ -953,9 +1036,18 @@ arguments:\n{shown}"
 }
 
 fn granted_mcp(cfg: &gate::Config, full: &str) -> bool {
-    cfg.caps["mcp"]
-        .as_array()
-        .is_some_and(|v| v.iter().any(|t| t == full))
+    full.split_once('/')
+        .is_some_and(|(server, tool)| policy::mcp_grant(&cfg.caps, server, tool).is_some())
+}
+
+/// Whether the service granting `server/tool` declares more than `read` access. When it does
+/// not, a call is allowed only if the user classifies it as a read.
+fn mcp_writes(cfg: &gate::Config, server: &str, tool: &str) -> bool {
+    policy::mcp_grant(&cfg.caps, server, tool).is_some_and(|id| {
+        policy::strings(&cfg.caps["services"][id]["access"])
+            .iter()
+            .any(|a| a != "read")
+    })
 }
 
 /// Blocked hosts and every decision that was not an allow, one per line.
@@ -1198,9 +1290,15 @@ fn describe(
     } else {
         ""
     };
+    let activation = if policy::activation(&skill.manifest) == "session" {
+        "; while on, its instructions apply to everything the agent does in the session"
+    } else {
+        ""
+    };
     lines.push(format!(
-        "  risk     {} (isolated{asks})",
-        policy::risk_class(caps, &[])
+        "  risk     {} ({}{asks}{activation})",
+        policy::risk_class(&skill.manifest),
+        policy::context(&skill.manifest)
     ));
     let write = list("write");
     for path in list("read").iter().filter(|p| !write.contains(p)) {
@@ -1209,27 +1307,28 @@ fn describe(
     for path in &write {
         let how = if path.starts_with("$SKILL_STATE") {
             "kept between runs, not reviewed"
-        } else if path.starts_with("$TEMP_DIR") {
+        } else if path.starts_with("$TEMP_DIR") || path.starts_with("$OUTPUT_DIR") {
             "new files only, reviewed"
         } else {
             "reviewed as a patch"
         };
         lines.push(format!("  change   {} ({how})", resolve(path)));
     }
-    for field in ["git", "forge", "run"] {
+    for field in ["git", "run", "tools"] {
         let values = list(field);
         if !values.is_empty() {
             lines.push(format!("  {field:<8} {}", values.join(", ")));
         }
     }
-    let commands = list("commands");
-    if !commands.is_empty() {
-        lines.push(format!("  commands {}", commands.join(", ")));
-    }
-    if network.iter().any(|h| h == "public") {
-        let others: Vec<&str> = network
+    let hosts: Vec<&str> = network
+        .iter()
+        .map(String::as_str)
+        .filter(|h| *h != "localhost")
+        .collect();
+    if hosts.contains(&"public") {
+        let others: Vec<&str> = hosts
             .iter()
-            .map(String::as_str)
+            .copied()
             .filter(|h| *h != "public" && h.contains(':'))
             .collect();
         let also = if others.is_empty() {
@@ -1244,29 +1343,41 @@ skill)"
     } else {
         lines.push(format!(
             "  network  {} (each can receive data from the skill)",
-            network.join(", ")
+            hosts.join(", ")
         ));
     }
-    if !list("web").is_empty() {
+    if list("network").iter().any(|h| h == "localhost") {
         lines.push(
-            "  web      search (the queries leave the sandbox for the search service)".into(),
-        );
-    }
-    let forge_reads = list("forge").iter().any(|v| v.ends_with(":read"));
-    if forge_reads && !forge_token {
-        lines.push(
-            "  note     forge reads have no credential: provide a read-only token for this \
-repository"
+            "  note     localhost is not granted: amboss cannot limit it to servers the skill \
+starts"
                 .into(),
         );
     }
+    if !list("provider").is_empty() {
+        lines.push(
+            "  provider search (the queries leave the sandbox for the search service)".into(),
+        );
+    }
+    let forge = policy::strings(&caps["services"]["forge"]["access"]);
+    if !forge.is_empty() {
+        lines.push(format!(
+            "  forge    {} on this repository's forge",
+            forge.join(", ")
+        ));
+        if !forge_token {
+            lines.push(
+                "  note     forge reads have no credential: provide a read-only token for this \
+repository"
+                    .into(),
+            );
+        }
+    }
     let outward: Vec<&str> = [
         ("git", "push", "git push"),
-        ("forge", "issues:write", "issue writes"),
-        ("forge", "pulls:write", "pull request writes"),
+        ("forge", "write", "forge writes"),
     ]
     .iter()
-    .filter(|(f, v, _)| list(f).iter().any(|x| x == v))
+    .filter(|(f, v, _)| policy::has(caps, f, v))
     .map(|(_, _, label)| *label)
     .collect();
     if !outward.is_empty() {
@@ -1275,16 +1386,28 @@ repository"
             outward.join(", ")
         ));
     }
-    for (server, config) in servers {
-        let tools: Vec<String> = list("mcp")
-            .into_iter()
-            .filter(|t| t.split_once('/').is_some_and(|(s, _)| s == server))
-            .collect();
+    for (id, service) in policy::services(caps) {
+        let Some(server) = service["via"]["mcp"].as_str() else {
+            continue;
+        };
+        let via = servers.get(server).map_or_else(
+            || "skipped: not configured".to_string(),
+            mcp::Server::identity,
+        );
         lines.push(format!(
-            "  mcp      {} via `{}` (each call confirmed, outside the sandbox)",
-            tools.join(", "),
-            config.identity()
+            "  service  {id}: {} via the MCP server {server} (`{via}`); {}; each call confirmed, \
+outside the sandbox",
+            policy::strings(&service["tools"]).join(", "),
+            policy::strings(&service["access"]).join(", ")
         ));
+    }
+    if let Some(rationale) = skill.manifest["rationale"].as_object() {
+        for (field, why) in rationale {
+            lines.push(format!(
+                "  why      {field}: {:?} (the author's words)",
+                why.as_str().unwrap_or_default()
+            ));
+        }
     }
     if !helpers.available.is_empty() {
         let names: Vec<&str> = helpers
@@ -1314,9 +1437,8 @@ fn allowed_hosts(grants: &Grants, roots: &Roots, agent_hosts: &[String]) -> Vec<
             .flatten()
             .filter_map(|h| h.as_str().map(str::to_owned)),
     );
-    let forge = grants.caps["forge"]
-        .as_array()
-        .is_some_and(|v| !v.is_empty());
+    hosts.retain(|h| h != "localhost");
+    let forge = grants.has("forge", "read");
     if (forge || grants.uses_git())
         && let Some(host) = remote_host(roots.project())
     {

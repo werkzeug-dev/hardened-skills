@@ -34,17 +34,19 @@ impl Server {
     }
 }
 
-/// `server` of each granted `server/tool`.
+/// The servers of `via: mcp` services, with whether the service is `optional`.
 #[must_use]
-pub fn granted_servers(caps: &Value) -> Vec<String> {
-    let mut out: Vec<String> = caps["mcp"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|t| Some(t.as_str()?.split_once('/')?.0.to_string()))
+pub fn granted_servers(caps: &Value) -> Vec<(String, bool)> {
+    let mut out: Vec<(String, bool)> = amboss_core::policy::services(caps)
+        .filter_map(|(_, s)| Some((s["via"]["mcp"].as_str()?.to_string(), s["optional"] == true)))
         .collect();
     out.sort();
-    out.dedup();
+    out.dedup_by(|a, b| {
+        a.0 == b.0 && {
+            b.1 &= a.1;
+            true
+        }
+    });
     out
 }
 
@@ -182,7 +184,15 @@ mod tests {
 
     #[test]
     fn granted_servers_are_unique() {
-        let caps = json!({ "mcp": ["github/get_issue", "github/list_issues", "linear/get"] });
-        assert_eq!(granted_servers(&caps), ["github", "linear"]);
+        let caps = json!({ "services": {
+            "gh": { "access": ["read"], "via": { "mcp": "github" }, "tools": ["get_issue"] },
+            "gh-write": { "access": ["write"], "via": { "mcp": "github" }, "tools": ["create_issue"], "optional": true },
+            "linear": { "access": ["read"], "via": { "mcp": "linear" }, "tools": ["get"], "optional": true },
+            "forge": { "access": ["read"] }
+        } });
+        assert_eq!(
+            granted_servers(&caps),
+            [("github".to_string(), false), ("linear".to_string(), true)]
+        );
     }
 }

@@ -1,22 +1,27 @@
 ---
 name: wayfinder
 description: Plan a huge chunk of work (more than one agent session can hold) as a shared map of decision tickets on your issue tracker, and resolve them one at a time until the way to the destination is clear.
-disable-model-invocation: true
 hardened:
-  version: "0.5.0"
-  context: conversation
-  source: { repo: https://github.com/mattpocock/skills, path: skills/engineering/wayfinder, commit: 49dd158d1076134a641b33efb035946536778336, version: "1.3.1", license: MIT }
+  version: "0.6.0"
+  context: "conversation"
+  source:
+    repo: "https://github.com/mattpocock/skills"
+    path: "skills/engineering/wayfinder"
+    commit: "49dd158d1076134a641b33efb035946536778336"
+    version: "1.3.1"
+    license: "MIT"
   capabilities:
-    write: [$REPO_ROOT/**]
-    git: [read, branch, commit, push]
-    forge: ["issues:read", "issues:write"]
-    run: [project-code]
-  skills: [grilling, domain-modeling, research, prototype, setup-matt-pocock-skills]
+    write: ["$REPO_ROOT/**"]
+    git: ["read", "local", "push"]
+    run: ["project-code"]
+    services:
+      forge: { access: ["read", "write"] }
+  skills: ["grilling", "domain-modeling", "research", "prototype", "setup-matt-pocock-skills"]
   files:
-    SKILL.md: "sha256:9be7b478c389605a24517d27752f278933588da97a1b5921b165f455edf4c5b7"
+    SKILL.md: "sha256:8b6fa11faf53e0042d7c610abac7431baa18325186b6817ece96157eb52b5cf9"
     LICENSE: "sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"
     agents/openai.yaml: "sha256:88bc81a11a6d52ac67aeaa76b8b619e387020d47c5133a4dd4927fd15c4ad073"
-  hardened-by: { tool: amboss@0.1.0, by: claude }
+  hardened-by: { tool: "amboss@0.1.0", by: "claude" }
 ---
 
 A loose idea has arrived, too big for one agent session, and wrapped in fog: the way from here to the **destination** isn't visible yet. Wayfinding is about finding that way, not charging at the destination. This skill charts the way as a **shared map** on the repo's issue tracker, then works its **decision tickets** (questions whose resolution is a decision, not slices of a build to execute) one at a time until the route is clear.

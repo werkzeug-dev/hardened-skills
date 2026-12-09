@@ -1,21 +1,24 @@
 ---
 name: loop-me
 description: Grill me about specs for the workflows I want to build, within this workspace.
-disable-model-invocation: true
-argument-hint: "A workflow to design, or nothing to go find one"
 hardened:
-  version: "0.5.0"
-  context: conversation
-  source: { repo: https://github.com/mattpocock/skills, path: skills/in-progress/loop-me, commit: 49dd158d1076134a641b33efb035946536778336, version: "1.3.1", license: MIT }
+  version: "0.6.0"
+  context: "conversation"
+  source:
+    repo: "https://github.com/mattpocock/skills"
+    path: "skills/in-progress/loop-me"
+    commit: "49dd158d1076134a641b33efb035946536778336"
+    version: "1.3.1"
+    license: "MIT"
   capabilities:
-    read: [$WORK_DIR/**]
-    write: [$WORK_DIR/workflows/*.md, $WORK_DIR/NOTES.md]
-  skills: [grilling]
+    read: ["$WORK_DIR/**"]
+    write: ["$WORK_DIR/workflows/*.md", "$WORK_DIR/NOTES.md"]
+  skills: ["grilling"]
   files:
-    SKILL.md: "sha256:e44d1cc3e760fb86ac42964c2a5f1fcac511715db50fb375f3f7be814de1eaa7"
+    SKILL.md: "sha256:ea128255357d707ca06e076867d399deb608f3e9b8c37018ece3375749837a9d"
     LICENSE: "sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"
     agents/openai.yaml: "sha256:b66fa10079957051be6a812f45e55b67ac394b71d5ba88349962b4c9205802c3"
-  hardened-by: { tool: amboss@0.1.0, by: claude }
+  hardened-by: { tool: "amboss@0.1.0", by: "claude" }
 ---
 
 Run a stateful `/grilling` session whose only output is **workflow** specs. Use the grilling discipline (relentless, a round of questions at a time, a recommended answer attached to each) aimed at the vocabulary and goal below. Create, edit, and delete specs as the grilling resolves things.

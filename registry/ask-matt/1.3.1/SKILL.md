@@ -1,19 +1,23 @@
 ---
 name: ask-matt
 description: Ask which skill or flow fits your situation. A router over the skills in this repo.
-disable-model-invocation: true
 hardened:
-  version: "0.5.0"
-  context: conversation
-  source: { repo: https://github.com/mattpocock/skills, path: skills/engineering/ask-matt, commit: 49dd158d1076134a641b33efb035946536778336, version: "1.3.1", license: MIT }
+  version: "0.6.0"
+  context: "conversation"
+  source:
+    repo: "https://github.com/mattpocock/skills"
+    path: "skills/engineering/ask-matt"
+    commit: "49dd158d1076134a641b33efb035946536778336"
+    version: "1.3.1"
+    license: "MIT"
   capabilities: {}
-  skills: [code-review, codebase-design, diagnosing-bugs, domain-modeling, grill-me, grill-with-docs, grilling, handoff, implement, implement-spec, improve-codebase-architecture, pr, prototype, research, retro, setup-matt-pocock-skills, tdd, teach, to-questionnaire, to-spec, to-tickets, triage, wait-what, wayfinder, wizard, writing-for-agents]
+  skills: ["code-review", "codebase-design", "diagnosing-bugs", "domain-modeling", "grill-me", "grill-with-docs", "grilling", "handoff", "implement", "implement-spec", "improve-codebase-architecture", "pr", "prototype", "research", "retro", "setup-matt-pocock-skills", "tdd", "teach", "to-questionnaire", "to-spec", "to-tickets", "triage", "wait-what", "wayfinder", "wizard", "writing-for-agents"]
   files:
-    SKILL.md: "sha256:1371f5ce005de0992a44b137748bfb960a56948aa9871b405fe9d90b24332e3c"
+    SKILL.md: "sha256:bbc34195f40f44231e3595cf662362797bcceb8111ea6f77751087af26ad0e25"
     LICENSE: "sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"
     PHASE-BOUNDARIES.md: "sha256:a8aa20158609ef39e2b308b6ba0660c91066838d07a867202e63a7744a88a3ed"
     agents/openai.yaml: "sha256:bdffbc5a0a99ed1b6ef3253d251d755fd18162b9845972e380007f844b09b05c"
-  hardened-by: { tool: amboss@0.1.0, by: claude }
+  hardened-by: { tool: "amboss@0.1.0", by: "claude" }
 ---
 
 # Ask Matt

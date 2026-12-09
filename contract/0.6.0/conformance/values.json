@@ -1,0 +1,449 @@
+{
+  "description": "Single capability values against the schema and the contract's rules, in a minimal `isolated` manifest. `kind` is the capability field (`skill` is an entry of `skills`). Cases with `needs: public-suffix-list` require the Public Suffix List (README.md#hosts).",
+  "cases": [
+    {
+      "kind": "read",
+      "value": "$REPO_ROOT",
+      "valid": true
+    },
+    {
+      "kind": "read",
+      "value": "$REPO_ROOT/**",
+      "valid": true
+    },
+    {
+      "kind": "read",
+      "value": "$REPO_ROOT/**/GLOSSARY.md",
+      "valid": true
+    },
+    {
+      "kind": "read",
+      "value": "$WORK_DIR/src/*.rs",
+      "valid": true
+    },
+    {
+      "kind": "read",
+      "value": "$SKILL_STATE/cache/**",
+      "valid": true
+    },
+    {
+      "kind": "read",
+      "value": "$TEMP_DIR/handoff-*.md",
+      "valid": true
+    },
+    {
+      "kind": "read",
+      "value": "$USER_HOME/.config/acme/config.toml",
+      "valid": true
+    },
+    {
+      "kind": "read",
+      "value": "/etc/passwd",
+      "valid": false
+    },
+    {
+      "kind": "read",
+      "value": "$REPO_ROOT/../x",
+      "valid": false
+    },
+    {
+      "kind": "read",
+      "value": "$REPO_ROOT/./x",
+      "valid": false
+    },
+    {
+      "kind": "read",
+      "value": "$REPO_ROOT//x",
+      "valid": false
+    },
+    {
+      "kind": "read",
+      "value": "$REPO_ROOT/a\\b",
+      "valid": false
+    },
+    {
+      "kind": "read",
+      "value": "$GIT_DIR/index",
+      "valid": false
+    },
+    {
+      "kind": "read",
+      "value": "$SKILL_DIR/x",
+      "valid": false
+    },
+    {
+      "kind": "read",
+      "value": "$USER_HOME/*",
+      "valid": false
+    },
+    {
+      "kind": "read",
+      "value": "$TEMP_DIR/ab*.md",
+      "valid": false
+    },
+    {
+      "kind": "read",
+      "value": "$TEMP_DIR",
+      "valid": false
+    },
+    {
+      "kind": "write",
+      "value": "$REPO_ROOT/docs/**",
+      "valid": true
+    },
+    {
+      "kind": "write",
+      "value": "$SKILL_STATE/notes.md",
+      "valid": true
+    },
+    {
+      "kind": "write",
+      "value": "$TEMP_DIR/handoff-*.md",
+      "valid": true
+    },
+    {
+      "kind": "write",
+      "value": "$USER_HOME/.cache/x",
+      "valid": false
+    },
+    {
+      "kind": "tools",
+      "value": "ls",
+      "valid": true
+    },
+    {
+      "kind": "tools",
+      "value": "ls **",
+      "valid": true
+    },
+    {
+      "kind": "tools",
+      "value": "mktemp *",
+      "valid": true
+    },
+    {
+      "kind": "tools",
+      "value": "wc -l *",
+      "valid": true
+    },
+    {
+      "kind": "tools",
+      "value": "rg **",
+      "valid": true
+    },
+    {
+      "kind": "tools",
+      "value": "jq -r *",
+      "valid": true
+    },
+    {
+      "kind": "tools",
+      "value": "kubectl get pods",
+      "valid": false,
+      "note": "uses the user's credentials: a services route"
+    },
+    {
+      "kind": "tools",
+      "value": "python3 -m http.server",
+      "valid": false
+    },
+    {
+      "kind": "tools",
+      "value": "/usr/bin/git push",
+      "valid": false
+    },
+    {
+      "kind": "tools",
+      "value": "ls  -la",
+      "valid": false
+    },
+    {
+      "kind": "tools",
+      "value": "ls ** -l",
+      "valid": false
+    },
+    {
+      "kind": "tools",
+      "value": "cat *.md",
+      "valid": false
+    },
+    {
+      "kind": "tools",
+      "value": "* foo",
+      "valid": false
+    },
+    {
+      "kind": "tools",
+      "value": "",
+      "valid": false
+    },
+    {
+      "kind": "network",
+      "value": "docs.rs",
+      "valid": true
+    },
+    {
+      "kind": "network",
+      "value": "api.github.com",
+      "valid": true
+    },
+    {
+      "kind": "network",
+      "value": "example.com:8443",
+      "valid": true
+    },
+    {
+      "kind": "network",
+      "value": "xn--bcher-kva.example",
+      "valid": true
+    },
+    {
+      "kind": "network",
+      "value": "localhost:3000",
+      "valid": false
+    },
+    {
+      "kind": "network",
+      "value": "169.254.169.254",
+      "valid": false
+    },
+    {
+      "kind": "network",
+      "value": "127.0.0.1:8080",
+      "valid": false
+    },
+    {
+      "kind": "network",
+      "value": "localhost",
+      "valid": true
+    },
+    {
+      "kind": "network",
+      "value": "intranet",
+      "valid": false
+    },
+    {
+      "kind": "network",
+      "value": "*.example.com",
+      "valid": true
+    },
+    {
+      "kind": "network",
+      "value": "Example.com",
+      "valid": false
+    },
+    {
+      "kind": "network",
+      "value": "example.com:",
+      "valid": false
+    },
+    {
+      "kind": "network",
+      "value": "[::1]",
+      "valid": false
+    },
+    {
+      "kind": "skill",
+      "value": "tdd",
+      "valid": true
+    },
+    {
+      "kind": "skill",
+      "value": "codebase-design",
+      "valid": true
+    },
+    {
+      "kind": "skill",
+      "value": "tdd@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "valid": true
+    },
+    {
+      "kind": "skill",
+      "value": "TDD",
+      "valid": false
+    },
+    {
+      "kind": "skill",
+      "value": "tdd@sha256:abc",
+      "valid": false
+    },
+    {
+      "kind": "skill",
+      "value": "tdd@1.3.1",
+      "valid": false
+    },
+    {
+      "kind": "network",
+      "value": "public",
+      "valid": true
+    },
+    {
+      "kind": "network",
+      "value": "Public",
+      "valid": false
+    },
+    {
+      "kind": "provider",
+      "value": "search",
+      "valid": true
+    },
+    {
+      "kind": "provider",
+      "value": "fetch",
+      "valid": false
+    },
+    {
+      "kind": "read",
+      "value": "$OUTPUT_DIR/**",
+      "valid": true
+    },
+    {
+      "kind": "write",
+      "value": "$OUTPUT_DIR/report.html",
+      "valid": true
+    },
+    {
+      "kind": "write",
+      "value": "$SKILL_DIR/x",
+      "valid": false
+    },
+    {
+      "kind": "tools",
+      "value": "npm:@larksuite/cli@1.4.2",
+      "valid": true
+    },
+    {
+      "kind": "tools",
+      "value": "pypi:ruff@0.8.4",
+      "valid": true
+    },
+    {
+      "kind": "tools",
+      "value": "cargo:ripgrep@14.1.1",
+      "valid": true
+    },
+    {
+      "kind": "tools",
+      "value": "go:golang.org/x/tools/cmd/stringer@v0.28.0",
+      "valid": true
+    },
+    {
+      "kind": "tools",
+      "value": "npm:left-pad",
+      "valid": false
+    },
+    {
+      "kind": "tools",
+      "value": "npm:x@latest",
+      "valid": false
+    },
+    {
+      "kind": "tools",
+      "value": "npm:x@~1.2.0",
+      "valid": false
+    },
+    {
+      "kind": "tools",
+      "value": "pypi:../x@1.0",
+      "valid": false
+    },
+    {
+      "kind": "tools",
+      "value": "gh issue list",
+      "valid": false
+    },
+    {
+      "kind": "tools",
+      "value": "npx -y x",
+      "valid": false
+    },
+    {
+      "kind": "tools",
+      "value": "make **",
+      "valid": false
+    },
+    {
+      "kind": "tools",
+      "value": "ffmpeg **",
+      "valid": true
+    },
+    {
+      "kind": "network",
+      "value": "{tenant}.example.com",
+      "valid": true
+    },
+    {
+      "kind": "network",
+      "value": "{host}",
+      "valid": true
+    },
+    {
+      "kind": "network",
+      "value": "{host}:8443",
+      "valid": true
+    },
+    {
+      "kind": "network",
+      "value": "*.example.co.uk",
+      "valid": true
+    },
+    {
+      "kind": "network",
+      "value": "*.com",
+      "valid": false
+    },
+    {
+      "kind": "network",
+      "value": "*.*.example.com",
+      "valid": false
+    },
+    {
+      "kind": "network",
+      "value": "{Host}",
+      "valid": false
+    },
+    {
+      "kind": "network",
+      "value": "api.example.com:0",
+      "valid": false
+    },
+    {
+      "kind": "network",
+      "value": "api.example.com:65536",
+      "valid": false
+    },
+    {
+      "kind": "browser",
+      "value": "isolated",
+      "valid": true
+    },
+    {
+      "kind": "browser",
+      "value": "incognito",
+      "valid": false
+    },
+    {
+      "kind": "provider",
+      "value": "generate",
+      "valid": false
+    },
+    {
+      "kind": "network",
+      "value": "*.github.io",
+      "valid": false,
+      "needs": "public-suffix-list"
+    },
+    {
+      "kind": "network",
+      "value": "*.co.uk",
+      "valid": false,
+      "needs": "public-suffix-list"
+    },
+    {
+      "kind": "network",
+      "value": "*.blogspot.com",
+      "valid": false,
+      "needs": "public-suffix-list"
+    }
+  ]
+}

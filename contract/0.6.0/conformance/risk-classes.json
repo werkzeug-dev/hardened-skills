@@ -1,0 +1,261 @@
+{
+  "description": "The risk class of a manifest (README.md#risk-classes-and-policy): its `capabilities`, and `activation` where given.",
+  "cases": [
+    {
+      "capabilities": {},
+      "class": "read-only"
+    },
+    {
+      "capabilities": {
+        "read": [
+          "$REPO_ROOT/**"
+        ],
+        "git": [
+          "read"
+        ],
+        "services": {
+          "forge": {
+            "access": [
+              "read"
+            ]
+          }
+        }
+      },
+      "class": "network"
+    },
+    {
+      "capabilities": {
+        "write": [
+          "$REPO_ROOT/docs/**"
+        ]
+      },
+      "class": "local-write"
+    },
+    {
+      "capabilities": {
+        "git": [
+          "local"
+        ]
+      },
+      "class": "local-write"
+    },
+    {
+      "capabilities": {
+        "read": [
+          "$REPO_ROOT/**"
+        ],
+        "network": [
+          "docs.rs"
+        ]
+      },
+      "class": "network"
+    },
+    {
+      "capabilities": {
+        "write": [
+          "$REPO_ROOT/**"
+        ],
+        "run": [
+          "project-code"
+        ]
+      },
+      "class": "exec"
+    },
+    {
+      "capabilities": {
+        "run": [
+          "project-code"
+        ],
+        "network": [
+          "docs.rs"
+        ]
+      },
+      "class": "exec"
+    },
+    {
+      "capabilities": {
+        "git": [
+          "push"
+        ]
+      },
+      "class": "outward"
+    },
+    {
+      "capabilities": {
+        "services": {
+          "forge": {
+            "access": [
+              "read",
+              "write"
+            ]
+          }
+        }
+      },
+      "class": "outward"
+    },
+    {
+      "capabilities": {
+        "services": {
+          "github": {
+            "access": [
+              "read"
+            ],
+            "via": {
+              "mcp": "github"
+            },
+            "tools": [
+              "get_issue"
+            ]
+          }
+        }
+      },
+      "class": "network"
+    },
+    {
+      "capabilities": {
+        "services": {
+          "github": {
+            "access": [
+              "read",
+              "write"
+            ],
+            "via": {
+              "mcp": "github"
+            },
+            "tools": [
+              "create_issue"
+            ]
+          }
+        }
+      },
+      "class": "outward"
+    },
+    {
+      "capabilities": {
+        "network": [
+          "public"
+        ]
+      },
+      "class": "network"
+    },
+    {
+      "capabilities": {
+        "provider": [
+          "search"
+        ]
+      },
+      "class": "network"
+    },
+    {
+      "capabilities": {
+        "git": [
+          "local"
+        ]
+      },
+      "class": "local-write"
+    },
+    {
+      "capabilities": {
+        "write": [
+          "$OUTPUT_DIR/**"
+        ]
+      },
+      "class": "local-write"
+    },
+    {
+      "capabilities": {
+        "tools": [
+          "ffmpeg **"
+        ]
+      },
+      "class": "exec"
+    },
+    {
+      "capabilities": {
+        "run": [
+          "scripts"
+        ]
+      },
+      "class": "exec"
+    },
+    {
+      "capabilities": {},
+      "activation": "session",
+      "context": "conversation",
+      "class": "exec"
+    },
+    {
+      "capabilities": {
+        "network": [
+          "localhost"
+        ]
+      },
+      "class": "network"
+    },
+    {
+      "capabilities": {
+        "browser": [
+          "isolated"
+        ],
+        "network": [
+          "docs.rs"
+        ]
+      },
+      "class": "network"
+    },
+    {
+      "capabilities": {
+        "browser": [
+          "session"
+        ],
+        "network": [
+          "app.example.com"
+        ]
+      },
+      "context": "conversation",
+      "class": "outward"
+    },
+    {
+      "capabilities": {
+        "services": {
+          "forge": {
+            "access": [
+              "read"
+            ]
+          }
+        }
+      },
+      "class": "network"
+    },
+    {
+      "capabilities": {
+        "services": {
+          "forge": {
+            "access": [
+              "read",
+              "write"
+            ]
+          }
+        }
+      },
+      "class": "outward"
+    },
+    {
+      "capabilities": {
+        "services": {
+          "fal": {
+            "access": [
+              "spend"
+            ],
+            "via": {
+              "http": [
+                "fal.run"
+              ]
+            }
+          }
+        }
+      },
+      "class": "outward"
+    }
+  ]
+}

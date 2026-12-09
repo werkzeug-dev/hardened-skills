@@ -1015,20 +1015,21 @@ after unpacking.
 
 ## Conformance
 
-The 0.6.0 suite does not exist yet; it is written together with the first implementation, in the
-layout of the [0.5.0 suite](../0.5.0/conformance/README.md): manifests, values, paths, tool
-patterns, risk classes and consent, decisions, and the lists (forbidden targets, highlighted review
-files, code extensions, the program-to-capability mapping, programs that are never patterns)
-extended by this document. It adds:
+The [0.6.0 suite](conformance/README.md) has the layout of the
+[0.5.0 suite](../0.5.0/conformance/README.md): manifests, values, paths, tool patterns, risk classes
+and consent, decisions, and the lists (forbidden targets, highlighted review files, code extensions,
+the program-to-capability mapping, programs that are never patterns, local ports), with cases for
+quoting, services, tools, hosts and activation. Still to come:
 
-- **parsing**: frontmatter extraction, duplicate `hardened` keys, quoting;
-- **hosts**: `*.domain` against the Public Suffix List, typed values, address ranges;
-- **services**: route and field validation, `access` checks, account pinning;
-- **vendor profiles**: allowlists for Lark, Salesforce `sf`, `gcloud` and the forge APIs;
-- **ports**: the local ports a local app may never reach;
+- **parsing**: frontmatter extraction and duplicate `hardened` keys in whole `SKILL.md` files;
+- **hosts**: the Public Suffix List itself (cases that need it are marked), typed values, address
+  ranges;
+- **services**: account pinning;
+- **vendor profiles**: allowlists for Lark, Salesforce `sf`, `gcloud` and the forge APIs; until
+  they exist every `via.cli` and every `env` is refused;
 - **layout**: executable code with and without `run: scripts`, paths outside the skill directory.
 
-Until the suite exists, the lists in this document are the minimum. A harness claims conformance per
+Where the suite is silent, the lists in this document are the minimum. A harness claims conformance per
 layer: `manifest`, or `manifest + isolated`.
 
 ## Abstract actions

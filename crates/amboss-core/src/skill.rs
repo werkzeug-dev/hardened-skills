@@ -13,6 +13,8 @@ pub const SKILL_MD: &str = "SKILL.md";
 /// The frontmatter key holding the manifest. It is the last key, so its text runs from its line to
 /// the closing `---`.
 pub const HARDENED: &str = "hardened";
+/// The `find_code` reason for native and WASM binaries, which no grant allows.
+pub const NATIVE: &str = "is a native executable";
 /// Optional detached signature over the manifest's text (a Sigstore bundle). Not pinned.
 pub const SIGNATURE: &str = "hardened.sigstore.json";
 
@@ -125,6 +127,9 @@ pub fn parse_manifest(src: &str) -> Result<Value> {
     if let Some((line, what)) = yaml_extras(src) {
         bail!("manifest line {line}: {what} are not allowed; write plain YAML");
     }
+    if let Some((line, token)) = unquoted(src) {
+        bail!("manifest line {line}: `{token}` must be a quoted string");
+    }
     // Parsing into a YAML value rejects duplicate keys.
     let yaml: yaml_serde::Value =
         yaml_serde::from_str(src).context("the manifest is not valid YAML")?;
@@ -160,6 +165,60 @@ fn yaml_extras(src: &str) -> Option<(usize, &'static str)> {
                 }
                 _ => {}
             }
+        }
+    }
+    None
+}
+
+/// First scalar that is not a mapping key, a boolean, an integer or a quoted string (README
+/// "Parsing": YAML 1.1 and 1.2 readers must agree).
+fn unquoted(src: &str) -> Option<(usize, String)> {
+    for (n, line) in src.lines().enumerate() {
+        let b = line.as_bytes();
+        let mut quote = None;
+        let mut i = 0;
+        while i < b.len() {
+            let c = b[i];
+            if let Some(q) = quote {
+                if q == b'"' && c == b'\\' {
+                    i += 1;
+                } else if c == q {
+                    quote = None;
+                }
+                i += 1;
+                continue;
+            }
+            let before = line.get(..i).unwrap_or("").trim_end();
+            let node_start = before.is_empty()
+                || before.ends_with([':', '[', '{', ',', '?'])
+                || before == "-"
+                || before.ends_with(" -");
+            match c {
+                b'#' if i == 0 || b[i - 1] == b' ' => break,
+                b' ' | b'\t' | b'[' | b'{' | b']' | b'}' | b',' => {}
+                b'"' | b'\'' if node_start => quote = Some(c),
+                b'-' if node_start && b.get(i + 1).is_none_or(|x| *x == b' ') => {}
+                _ if node_start => {
+                    let rest = line.get(i..).unwrap_or("");
+                    let end = rest.find([',', ']', '}']).unwrap_or(rest.len());
+                    let token = rest[..end].split(" #").next().unwrap_or("");
+                    let key = token
+                        .find(": ")
+                        .or_else(|| token.trim_end().strip_suffix(':').map(str::len));
+                    if let Some(colon) = key {
+                        i += colon + 1;
+                        continue;
+                    }
+                    let token = token.trim();
+                    if !matches!(token, "true" | "false") && token.parse::<i64>().is_err() {
+                        return Some((n + 1, token.to_string()));
+                    }
+                    i += end;
+                    continue;
+                }
+                _ => {}
+            }
+            i += 1;
         }
     }
     None
@@ -255,7 +314,7 @@ pub fn find_code(dir: &Path) -> Result<Vec<String>> {
         } else if head.starts_with(b"#!") {
             Some("starts with a shebang")
         } else if is_native_binary(&head) {
-            Some("is a native executable")
+            Some(NATIVE)
         } else if is_executable(&path)? {
             Some("has the executable bit set")
         } else {
@@ -323,17 +382,17 @@ mod tests {
     fn the_manifest_is_the_last_frontmatter_key() {
         let plain = "---\nname: a\ndescription: b\n---\n# Body\n";
         let hardened =
-            with_manifest(plain, "version: \"0.5.0\"\nfiles: { SKILL.md: x }\n").unwrap();
+            with_manifest(plain, "version: \"0.6.0\"\nfiles: { SKILL.md: \"x\" }\n").unwrap();
         assert_eq!(
             hardened,
-            "---\nname: a\ndescription: b\nhardened:\n  version: \"0.5.0\"\n  files: { SKILL.md: x }\n---\n# Body\n"
+            "---\nname: a\ndescription: b\nhardened:\n  version: \"0.6.0\"\n  files: { SKILL.md: \"x\" }\n---\n# Body\n"
         );
         let range = manifest_range(&hardened).unwrap().unwrap();
         assert!(hardened[range].starts_with("hardened:\n"));
         assert_eq!(without_manifest(&hardened).unwrap(), plain);
         assert_eq!(
             frontmatter(&hardened).unwrap()["hardened"]["version"],
-            "0.5.0"
+            "0.6.0"
         );
         assert!(manifest_range("---\nhardened:\n  a: 1\nname: a\n---\n").is_err());
         assert_eq!(manifest_range(plain).unwrap(), None);
@@ -341,7 +400,20 @@ mod tests {
 
     #[test]
     fn manifests_are_plain_yaml() {
-        assert!(parse_manifest("c: { commands: [ls **, mktemp *] }\nr: [$REPO_ROOT/**]\n").is_ok());
+        assert!(
+            parse_manifest("c: { tools: [\"ls **\", 'mktemp *'] }\nr:\n  - \"$REPO_ROOT/**\"\n")
+                .is_ok()
+        );
+        assert!(parse_manifest("a: { b: true, c: -3, \"d e\": \"x\\\"y\" } # z\n").is_ok());
+        for unquoted in [
+            "a: 1.0\n",
+            "a: [x]\n",
+            "a: { b: no }\n",
+            "a: |\n  x\n",
+            "a:\n  - null\n",
+        ] {
+            assert!(parse_manifest(unquoted).is_err(), "{unquoted}");
+        }
         for bad in [
             "a: &x [1]\nb: *x\n",
             "a: 1\na: 2\n",

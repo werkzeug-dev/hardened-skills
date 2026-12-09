@@ -1,25 +1,30 @@
 ---
 name: triage
 description: Move issues and external PRs through a state machine of triage roles, categorise, verify, grill if needed, and write agent-ready briefs.
-disable-model-invocation: true
 hardened:
-  version: "0.5.0"
+  version: "0.6.0"
   asks: true
-  source: { repo: https://github.com/mattpocock/skills, path: skills/engineering/triage, commit: 49dd158d1076134a641b33efb035946536778336, version: "1.3.1", license: MIT }
+  source:
+    repo: "https://github.com/mattpocock/skills"
+    path: "skills/engineering/triage"
+    commit: "49dd158d1076134a641b33efb035946536778336"
+    version: "1.3.1"
+    license: "MIT"
   capabilities:
-    read: [$REPO_ROOT/**]
-    write: [$REPO_ROOT/.out-of-scope/**, $REPO_ROOT/**/GLOSSARY.md, $REPO_ROOT/**/docs/adr/**]
-    git: [branch]
-    forge: ["issues:read", "issues:write", "pulls:read"]
-    run: [project-code]
-  skills: [grilling, domain-modeling]
+    read: ["$REPO_ROOT/**"]
+    write: ["$REPO_ROOT/.out-of-scope/**", "$REPO_ROOT/**/GLOSSARY.md", "$REPO_ROOT/**/docs/adr/**"]
+    git: ["local"]
+    run: ["project-code"]
+    services:
+      forge: { access: ["read", "write"] }
+  skills: ["grilling", "domain-modeling"]
   files:
-    SKILL.md: "sha256:917b0baf74be583e74f110857ed45df2766617f75c00baf61fd136d7af515edf"
+    SKILL.md: "sha256:94383c7d99ec5718f96f1bb62be1f55043f4fc5281c2a2a1e988d3e58327f28d"
     AGENT-BRIEF.md: "sha256:7f5f87fed3033df1b06e083c480f3e847b1fbb0647746b8a4c6a50f9f26ef44f"
     LICENSE: "sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"
     OUT-OF-SCOPE.md: "sha256:1fbf9b432130c6380aa65813b55553cfda150309b27c595e183f8e335b8a190d"
     agents/openai.yaml: "sha256:2e683717720cf456d165d0bb1a68bb600d0b6a8ccb61841c172e50d26f95351c"
-  hardened-by: { tool: manual, by: claude }
+  hardened-by: { tool: "manual", by: "claude" }
 ---
 
 # Triage

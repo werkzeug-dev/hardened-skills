@@ -1,22 +1,27 @@
 ---
 name: to-tickets
 description: Break a plan, spec, or the current conversation into a set of tracer-bullet tickets, each declaring its blocking edges, published to the configured tracker (edges as text in one file per ticket locally, or native blocking links on a real tracker).
-disable-model-invocation: true
 hardened:
-  version: "0.5.0"
+  version: "0.6.0"
   asks: true
-  source: { repo: https://github.com/mattpocock/skills, path: skills/engineering/to-tickets, commit: 49dd158d1076134a641b33efb035946536778336, version: "1.3.1", license: MIT }
+  source:
+    repo: "https://github.com/mattpocock/skills"
+    path: "skills/engineering/to-tickets"
+    commit: "49dd158d1076134a641b33efb035946536778336"
+    version: "1.3.1"
+    license: "MIT"
   capabilities:
-    read: [$REPO_ROOT/**]
-    write: [$REPO_ROOT/.scratch/**]
-    git: [read]
-    forge: ["issues:read", "issues:write"]
-  skills: [setup-matt-pocock-skills]
+    read: ["$REPO_ROOT/**"]
+    write: ["$REPO_ROOT/.scratch/**"]
+    git: ["read"]
+    services:
+      forge: { access: ["read", "write"] }
+  skills: ["setup-matt-pocock-skills"]
   files:
-    SKILL.md: "sha256:56ec23c5b2782785d4e65bff9e315b6d3aeb4ef977c174a219e99489fada1995"
+    SKILL.md: "sha256:39da2b827f3f8697e10de9aa806d8fd5d40c5fe803ce8e5bc94646fce77262ad"
     LICENSE: "sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"
     agents/openai.yaml: "sha256:21bc6215fffcd7614e9f772bb1760e87cc5fc7dcc707e7d282bc9414267a6090"
-  hardened-by: { tool: amboss@0.1.0, by: claude }
+  hardened-by: { tool: "amboss@0.1.0", by: "claude" }
 ---
 
 # To Tickets

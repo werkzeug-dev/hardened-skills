@@ -67,9 +67,7 @@ pub fn build(ws: &Workspace, grants: &Grants, changes: Vec<Change>) -> Result<Re
     if ws.git {
         sanitize_git(ws)?;
     }
-    let moves_worktree = ["branch", "commit", "rewrite"]
-        .iter()
-        .any(|v| grants.has("git", v));
+    let moves_worktree = grants.has("git", "local");
     let uncommitted = if ws.git && moves_worktree {
         Some(dirty(&ws.root)?)
     } else {
@@ -81,7 +79,11 @@ pub fn build(ws: &Workspace, grants: &Grants, changes: Vec<Change>) -> Result<Re
         changes.into_iter().partition(|c| ignored.contains(&c.rel));
     review.ignored = skipped;
     for change in changes {
-        let why = if grants.writes(&change.rel) {
+        // Read-only targets (committed agent instructions) never change; `$OUTPUT_DIR` takes new
+        // files only.
+        let writable = policy::target(&change.rel, false).is_none()
+            && (!grants.in_output(&change.rel) || change.kind == Kind::Added);
+        let why = if grants.writes(&change.rel) && writable {
             Some(Why::Write)
         } else if grants.has("run", "install")
             && INSTALL_GLOBS.iter().any(|p| glob::matches(p, &change.rel))
@@ -137,7 +139,7 @@ pub fn build(ws: &Workspace, grants: &Grants, changes: Vec<Change>) -> Result<Re
 pub fn commit_allowed(grants: &Grants, paths: &[String]) -> bool {
     paths
         .iter()
-        .all(|p| grants.writes(p) && !policy::forbidden(p, false))
+        .all(|p| grants.writes(p) && policy::target(p, false).is_none())
 }
 
 /// Paths the commits in `range` touch that a commit may not (see [`commit_allowed`]).
@@ -463,11 +465,7 @@ pub fn apply(review: &Review, ws: &Workspace, grants: &Grants, temp: (&Path, &Pa
             let _ = git(origin, &["update-ref", "-d", "refs/amboss/apply"]);
             merged.with_context(|| format!("{} cannot be fast-forwarded", b.branch))?;
         } else {
-            let force = if grants.has("git", "rewrite") {
-                "+"
-            } else {
-                ""
-            };
+            let force = if grants.has("git", "local") { "+" } else { "" };
             git(
                 origin,
                 &[

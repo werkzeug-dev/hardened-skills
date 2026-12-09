@@ -1,21 +1,26 @@
 ---
 name: implement-spec
 description: "Implement the result of /to-spec and /to-tickets in code."
-disable-model-invocation: true
 hardened:
-  version: "0.5.0"
-  source: { repo: https://github.com/mattpocock/skills, path: skills/engineering/implement-spec, commit: 49dd158d1076134a641b33efb035946536778336, version: "1.3.1", license: MIT }
+  version: "0.6.0"
+  source:
+    repo: "https://github.com/mattpocock/skills"
+    path: "skills/engineering/implement-spec"
+    commit: "49dd158d1076134a641b33efb035946536778336"
+    version: "1.3.1"
+    license: "MIT"
   capabilities:
-    write: [$REPO_ROOT/**, $SKILL_STATE/**]
-    git: [read, branch, commit, push, rewrite, worktree]
-    forge: ["issues:read", "issues:write", "pulls:read", "pulls:write"]
-    run: [project-code]
-  skills: [tdd, code-review, setup-matt-pocock-skills]
+    write: ["$REPO_ROOT/**", "$SKILL_STATE/**"]
+    git: ["read", "local", "push"]
+    run: ["project-code"]
+    services:
+      forge: { access: ["read", "write"] }
+  skills: ["tdd", "code-review", "setup-matt-pocock-skills"]
   files:
-    SKILL.md: "sha256:7a22dd2e60b8fcece478ced9d2533582adf3520d695acd3ab715341535c9e56d"
+    SKILL.md: "sha256:564089f91afcfae0fb2d988f84b03335e301157716e093cff33eea64e6242ce2"
     LICENSE: "sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"
     agents/openai.yaml: "sha256:fd41efb42c60c96320d6531be7e4bf15cbf5518cd652d57dff27ccffa46988e9"
-  hardened-by: { tool: amboss@0.1.0, by: claude }
+  hardened-by: { tool: "amboss@0.1.0", by: "claude" }
 ---
 
 You have been provided a spec. This spec should have tickets associated with it, describing how to implement the spec.

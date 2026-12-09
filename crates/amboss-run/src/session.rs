@@ -57,6 +57,7 @@ impl Session {
     /// Verify the hardened skill in `skill_dir` for use in a session of `agent`.
     pub fn new(skill_dir: &Path, agent: &Agent, opts: Options) -> Result<Self> {
         let skill = Skill::load(skill_dir)?;
+        crate::refuse_unsupported(&skill)?;
         let name = &skill.name;
         if !agent.checks_tools {
             bail!(
@@ -69,19 +70,15 @@ this agent's tool calls are not checked"
             .state_root
             .join("skills")
             .join(short_id(name, &skill.identity));
+        roots.output = format!("output/{name}");
         // Resolving checks the grants against this machine (repository, home, symlinks).
         Grants::resolve(skill.caps(), &roots)?;
-        let mut servers = BTreeMap::new();
-        for server in crate::mcp::granted_servers(skill.caps()) {
-            let Some(config) = opts.servers.get(&server) else {
-                bail!("{name} uses the MCP server `{server}`, which is not available");
-            };
-            servers.insert(server, config.clone());
-        }
+        let servers = crate::user_servers(&skill, &opts.servers)?;
         let helpers = provide_skills(&skill, &opts.skills, None)?;
         let record = json!({
             "capabilities": skill.caps(),
             "context": policy::context(&skill.manifest),
+            "activation": policy::activation(&skill.manifest),
             "asks": policy::asks(&skill.manifest),
             "signer": null,
             "instructions": skill::digest(skill.manifest["files"].to_string().as_bytes()),
@@ -223,6 +220,7 @@ fn roots_json(roots: &Roots) -> Value {
         "repo_root": roots.repo_root,
         "temp": roots.temp,
         "skill_state": roots.skill_state,
+        "output": roots.output,
     })
 }
 
@@ -234,6 +232,7 @@ fn roots_from(v: &Value) -> Option<Roots> {
         repo_root: path("repo_root"),
         temp: path("temp")?,
         skill_state: path("skill_state")?,
+        output: v["output"].as_str()?.to_string(),
     })
 }
 
@@ -302,7 +301,12 @@ fn access(s: &Settings, path: &Path) -> Access {
         if policy::forbidden(r, false) {
             return Access::Forbidden;
         }
-        if s.grants.writes(r) {
+        // Read-only targets never change; `$OUTPUT_DIR` takes new files only (amboss cannot tell
+        // which existing files this session created, so it changes none).
+        if s.grants.writes(r)
+            && policy::target(r, false).is_none()
+            && !(s.grants.in_output(r) && abs.exists())
+        {
             return Access::Write;
         }
         if s.grants.sees(r) {
@@ -376,10 +380,15 @@ pub(crate) fn decide(cfg: &gate::Config, s: &Settings, action: &Action) -> Verdi
             Access::Forbidden => Verdict::Deny(format!("{} may never change", p.display())),
             Access::Write if s.allow_writes => Verdict::Allow,
             Access::Write => Verdict::Ask(format!("change {}", p.display())),
-            Access::Read | Access::None => Verdict::Deny(format!(
-                "{} is outside what this skill may change",
-                p.display()
-            )),
+            Access::Read | Access::None => Verdict::Deny(match temp_hint(s, p) {
+                Some(there) => format!(
+                    "{} is outside what this skill may change; this skill's temp directory \
+($TEMP_DIR) is {}, write it there",
+                    p.display(),
+                    there.display()
+                ),
+                None => format!("{} is outside what this skill may change", p.display()),
+            }),
         })),
         Action::Exec(line) => exec(cfg, s, line),
         Action::Fetch(url) => match gate::url_authority(url) {
@@ -389,27 +398,46 @@ pub(crate) fn decide(cfg: &gate::Config, s: &Settings, action: &Action) -> Verdi
             )),
             None => Verdict::Deny(format!("cannot tell which host {url} is")),
         },
-        Action::Search if s.grants.has("web", "search") => {
+        Action::Search if s.grants.has("provider", "search") => {
             Verdict::Ask("search the web (the queries go to the search service)".into())
         }
-        Action::Search => Verdict::Deny("web search needs `web: search`".into()),
+        Action::Search => Verdict::Deny("web search needs `provider: search`".into()),
         Action::Mcp { server, tool } => {
             let name = format!("{server}/{tool}");
-            let granted = cfg.caps["mcp"]
-                .as_array()
-                .is_some_and(|v| v.iter().any(|t| t == name.as_str()));
-            if !granted {
-                Verdict::Deny(format!("the MCP tool {name} is not granted to this skill"))
-            } else if s.read_only_mcp.contains(&name) {
+            let Some(id) = policy::mcp_grant(&cfg.caps, server, tool) else {
+                return Verdict::Deny(format!("the MCP tool {name} is not granted to this skill"));
+            };
+            let writes = policy::strings(&cfg.caps["services"][id]["access"])
+                .iter()
+                .any(|a| a != "read");
+            if s.read_only_mcp.contains(&name) {
                 Verdict::Allow
-            } else {
+            } else if writes {
                 Verdict::Ask(format!("call the MCP tool {name}"))
+            } else {
+                Verdict::Deny(format!(
+                    "{name} is not classified as a read, and this skill declares only read access \
+to {id}"
+                ))
             }
         }
         Action::Other(tool) => {
             Verdict::Deny(format!("the tool {tool} is not available to this skill"))
         }
     }
+}
+
+/// For a file directly in the OS temp directory that a `$TEMP_DIR` write pattern names, the same
+/// name in `$TEMP_DIR` (skills say `$TMPDIR`; 0.6.0's `$TEMP_DIR` is a private directory in it).
+fn temp_hint(s: &Settings, path: &Path) -> Option<PathBuf> {
+    let abs = normal(&s.roots.work_dir.join(path));
+    let name = abs.file_name()?.to_string_lossy().into_owned();
+    (abs.parent() == s.roots.temp.parent()
+        && s.grants
+            .temp_write
+            .iter()
+            .any(|p| amboss_core::glob::matches(p, &name)))
+    .then(|| s.roots.temp.join(name))
 }
 
 /// The strictest verdict: any deny, else any ask, else allow.
@@ -475,25 +503,17 @@ fn argv_verdict(cfg: &gate::Config, s: &Settings, argv: &[String]) -> Verdict {
             Verdict::Ask(what)
         }
     };
-    match command::classify(argv, &cfg.context) {
+    match command::classify(argv) {
         Class::Needs(needs) => {
             let mut verdict = Verdict::Allow;
             for (field, value) in &needs {
-                let has = s.grants.has(field, value)
-                    || (value == "read"
-                        && matches!(field.as_str(), "git" | "forge")
-                        && cfg.caps[field.as_str()]
-                            .as_array()
-                            .is_some_and(|v| !v.is_empty()));
-                if !has {
+                if !s.grants.has(field, value) {
                     return Verdict::Deny(format!(
                         "`{line}` needs `{field}: {value}`, which this skill does not have"
                     ));
                 }
                 let v = match (field.as_str(), value.as_str()) {
-                    ("git" | "forge", "read") | ("forge", "issues:read" | "pulls:read") => {
-                        Verdict::Allow
-                    }
+                    ("git" | "forge", "read") => Verdict::Allow,
                     ("run", "project-code" | "install") => code(format!("run `{line}`")),
                     _ => Verdict::Ask(format!("run `{line}`")),
                 };
@@ -503,15 +523,13 @@ fn argv_verdict(cfg: &gate::Config, s: &Settings, argv: &[String]) -> Verdict {
         }
         Class::Never => Verdict::Deny(format!(
             "`{line}` is never allowed (publishing, privilege changes, opening things outside the \
-session and git configuration have no capability)"
+session, credentialed CLIs and git configuration have no capability)"
         )),
         Class::Uncovered => Verdict::Deny(format!("`{line}` is not covered by any capability")),
         Class::Plain => {
-            let listed = cfg.caps["commands"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
+            let listed = policy::strings(&cfg.caps["tools"])
+                .iter()
+                .filter(|t| !policy::is_package(t))
                 .any(|p| command::matches(p, argv, &which));
             if listed {
                 Verdict::Allow
@@ -555,6 +573,7 @@ mod tests {
             repo_root: Some(project.into()),
             temp: "/tmp".into(),
             skill_state: "/Users/u/.local/state/amboss/skills/x".into(),
+            output: "output/x".into(),
         };
         let config = json!({
             "mode": "session", "caps": caps, "context": "conversation", "workspace": project,
@@ -573,12 +592,17 @@ mod tests {
         let p = tmp.path().canonicalize().unwrap();
         let caps = json!({
             "read": ["$REPO_ROOT/**"],
-            "write": ["$REPO_ROOT/docs/**"],
-            "git": ["read", "commit"],
+            "write": ["$REPO_ROOT/docs/**", "$REPO_ROOT/.claude/skills/**", "$OUTPUT_DIR/**"],
+            "git": ["read", "local"],
             "run": ["project-code"],
             "network": ["docs.rs"],
-            "mcp": ["github/get_issue", "github/create_issue"],
+            "services": {
+                "gh": { "access": ["read", "write"], "via": { "mcp": "github" }, "tools": ["get_issue", "create_issue"] },
+                "linear": { "access": ["read"], "via": { "mcp": "linear" }, "tools": ["save_issue"] }
+            },
         });
+        std::fs::create_dir_all(p.join("output/x")).unwrap();
+        std::fs::write(p.join("output/x/old.md"), "x").unwrap();
         let (cfg, s) = settings(&caps, &p);
         let d = |a: Action| decide(&cfg, &s, &a);
         let read = |path: &str| d(Action::Read(vec![path.into()]));
@@ -594,6 +618,12 @@ mod tests {
         assert!(matches!(edit("docs/a.md"), Verdict::Ask(_)));
         assert!(matches!(edit("src/a.rs"), Verdict::Deny(_)));
         assert!(matches!(edit("../elsewhere.md"), Verdict::Deny(_)));
+        assert!(matches!(
+            edit(".claude/skills/x/SKILL.md"),
+            Verdict::Deny(_)
+        ));
+        assert!(matches!(edit("output/x/new.md"), Verdict::Ask(_)));
+        assert!(matches!(edit("output/x/old.md"), Verdict::Deny(_)));
 
         assert_eq!(exec("git status"), Verdict::Allow);
         assert!(matches!(exec("git commit -m x"), Verdict::Ask(_)));
@@ -622,14 +652,26 @@ mod tests {
         assert_eq!(mcp("get_issue"), Verdict::Allow);
         assert!(matches!(mcp("create_issue"), Verdict::Ask(_)));
         assert!(matches!(mcp("delete_repo"), Verdict::Deny(_)));
+        assert!(matches!(
+            d(Action::Mcp {
+                server: "linear".into(),
+                tool: "save_issue".into()
+            }),
+            Verdict::Deny(_)
+        ));
     }
 
     #[test]
     fn choices_at_consent_skip_the_questions() {
         let tmp = tempfile::tempdir().unwrap();
         let p = tmp.path().canonicalize().unwrap();
-        let caps = json!({ "write": ["$REPO_ROOT/**"], "run": ["project-code"] });
+        let caps = json!({ "write": ["$REPO_ROOT/**", "$TEMP_DIR/handoff-*.md"], "run": ["project-code"] });
         let (cfg, mut s) = settings(&caps, &p);
+        let Verdict::Deny(why) = decide(&cfg, &s, &Action::Edit(vec!["/handoff-1.md".into()]))
+        else {
+            panic!("writes outside $TEMP_DIR are denied");
+        };
+        assert!(why.contains("/tmp/handoff-1.md"), "{why}");
         s.allow_writes = true;
         s.allow_commands = true;
         assert_eq!(

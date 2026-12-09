@@ -2,18 +2,23 @@
 name: setup-pre-commit
 description: Set up Husky pre-commit hooks with lint-staged (Prettier), type checking, and tests in the current repo. Use when user wants to add pre-commit hooks, set up Husky, configure lint-staged, or add commit-time formatting/typechecking/testing.
 hardened:
-  version: "0.5.0"
-  source: { repo: https://github.com/mattpocock/skills, path: skills/misc/setup-pre-commit, commit: 49dd158d1076134a641b33efb035946536778336, version: "1.3.1", license: MIT }
+  version: "0.6.0"
+  source:
+    repo: "https://github.com/mattpocock/skills"
+    path: "skills/misc/setup-pre-commit"
+    commit: "49dd158d1076134a641b33efb035946536778336"
+    version: "1.3.1"
+    license: "MIT"
   capabilities:
-    read: [$REPO_ROOT/**]
-    write: [$REPO_ROOT/.lintstagedrc, $REPO_ROOT/.prettierrc, $REPO_ROOT/.husky/**, $REPO_ROOT/package.json]
-    git: [read, commit]
-    run: [project-code, install]
+    read: ["$REPO_ROOT/**"]
+    write: ["$REPO_ROOT/.lintstagedrc", "$REPO_ROOT/.prettierrc", "$REPO_ROOT/.husky/**", "$REPO_ROOT/package.json"]
+    git: ["read", "local"]
+    run: ["project-code", "install"]
   files:
     SKILL.md: "sha256:c9819d7f1e3b198064edc1faa3154224ed67395e9f07f5d3cea4b67cf0a11a98"
     LICENSE: "sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"
     agents/openai.yaml: "sha256:acf41db398c5c43afe504008bb7d615a97b6498b0f1f6c5b2395254c0bfb57d1"
-  hardened-by: { tool: amboss@0.1.0, by: claude }
+  hardened-by: { tool: "amboss@0.1.0", by: "claude" }
 ---
 
 # Setup Pre-Commit Hooks

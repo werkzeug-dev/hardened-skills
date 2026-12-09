@@ -7,8 +7,10 @@ registry/<skill>/<version>/SKILL.md   original instructions; the `hardened:` fro
                                      capabilities, source, and every bundled file pinned by SHA-256
 ```
 
-Every entry must validate against [contract/0.5.0](../contract/0.5.0/hardened-skill.schema.json)
-and match its digests (`cargo test --test registry`).
+Every entry must validate against [contract/0.6.0](../contract/0.6.0/README.md) and match its
+digests (`cargo test --test registry`). Moving to 0.6.0 dropped the frontmatter keys the contract no
+longer allows (`disable-model-invocation`, `argument-hint`), so `SKILL.md` digests changed; the
+instructions did not.
 
 Skills keep their upstream license; each entry carries the upstream `LICENSE`, and `source` in
 the `hardened:` frontmatter records where it came from (repository, path, commit). The repository's AGPL-3.0-or-later covers the tooling and contract, not these files.

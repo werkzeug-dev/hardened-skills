@@ -13,16 +13,16 @@ SKILL.md (any) ──amboss harden──► SKILL.md with hardened: ──amboss
 name: research
 description: Investigate a question against high-trust primary sources …
 hardened:
-  version: "0.5.0"
+  version: "0.6.0"
   capabilities:
-    read: [$REPO_ROOT/**]
-    write: [$REPO_ROOT/**/*.md]
-    network: [public]
-    web: [search]
+    read: ["$REPO_ROOT/**"]
+    write: ["$REPO_ROOT/**/*.md"]
+    network: ["public"]
+    provider: ["search"]
   files:
     SKILL.md: "sha256:985569f1…"   # this file without the hardened block
     LICENSE: "sha256:0e7ac423…"
-  hardened-by: { tool: amboss@0.1.0, by: claude }
+  hardened-by: { tool: "amboss@0.1.0", by: "claude" }
 ---
 ```
 
@@ -30,9 +30,15 @@ Harnesses that read skills ignore unknown frontmatter keys, so a hardened skill 
 skills do; upload surfaces that check keys need the block removed first
 ([uploading](#uploading-to-claudeai-or-the-skills-api)).
 
-Contract 0.5.0 covers instruction-only skills (no scripts). See [contract/0.5.0](contract/0.5.0/README.md),
-its [JSON Schema](contract/0.5.0/hardened-skill.schema.json) and [conformance suite](contract/0.5.0/conformance/README.md);
-older versions stay in `contract/` for reference.
+amboss implements contract 0.6.0 (draft). See [contract/0.6.0](contract/0.6.0/README.md), its
+[JSON Schema](contract/0.6.0/hardened-skill.schema.json) and
+[conformance suite](contract/0.6.0/conformance/README.md); older versions stay in `contract/` for
+reference. amboss validates every 0.6.0 manifest, but refuses to run what it has no machinery for
+yet, rather than run it halfway: `tools` packages (no sandboxed installer), `run: scripts`,
+`browser`, `*.` and `{label}` hosts (no Public Suffix List, no binding prompt), and services routed
+over `http` or to MCP URLs and `~~` categories, or with accounts or credentials (no broker for them).
+`via: cli` is refused by the contract itself until vendor profiles exist. `localhost` is not granted:
+Seatbelt cannot limit it to servers the run starts.
 
 ## Usage
 
@@ -111,7 +117,7 @@ What a run does:
 - **Sandbox.** The agent and every command it starts run under Seatbelt: writes only in the clone,
   the home directory hidden except the tools they need, network only through an egress proxy that
   allows the skill's hosts and the agent's. `network: [public]` allows any public host on port 443
-  but never localhost; `web: [search]` allows the harness's web search, which runs outside the sandbox. A harness
+  but never localhost; `provider: [search]` allows the harness's web search, which runs outside the sandbox. A harness
   must turn off code mode (tools that run scripts calling other tools) or count the run as unchecked.
 - **Outward actions and MCP calls** never run in the sandbox, and the run never holds credentials for
   them. The broker outside the sandbox checks each against the grants and asks the user; pushes are

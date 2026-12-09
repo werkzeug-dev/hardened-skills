@@ -1,0 +1,263 @@
+{
+  "description": "Path semantics. `glob`: does a pattern match a path (`*` within one segment, `**` zero or more segments, dot-files are not special). `resolution`: verdict for a grant given where the placeholders resolve. `forbidden`: whether a resolved path is hidden, matched case-insensitively.",
+  "glob": [
+    {
+      "pattern": "$REPO_ROOT/**",
+      "path": "$REPO_ROOT/a/b/c.rs",
+      "matches": true
+    },
+    {
+      "pattern": "$REPO_ROOT/**",
+      "path": "$REPO_ROOT",
+      "matches": true
+    },
+    {
+      "pattern": "$REPO_ROOT/docs/**",
+      "path": "$REPO_ROOT/docs",
+      "matches": true
+    },
+    {
+      "pattern": "$REPO_ROOT/docs/**",
+      "path": "$REPO_ROOT/docsx/a.md",
+      "matches": false
+    },
+    {
+      "pattern": "$REPO_ROOT/**/GLOSSARY.md",
+      "path": "$REPO_ROOT/GLOSSARY.md",
+      "matches": true
+    },
+    {
+      "pattern": "$REPO_ROOT/**/GLOSSARY.md",
+      "path": "$REPO_ROOT/a/b/GLOSSARY.md",
+      "matches": true
+    },
+    {
+      "pattern": "$REPO_ROOT/src/*.rs",
+      "path": "$REPO_ROOT/src/main.rs",
+      "matches": true
+    },
+    {
+      "pattern": "$REPO_ROOT/src/*.rs",
+      "path": "$REPO_ROOT/src/bin/main.rs",
+      "matches": false
+    },
+    {
+      "pattern": "$REPO_ROOT/*",
+      "path": "$REPO_ROOT/.prettierrc",
+      "matches": true
+    },
+    {
+      "pattern": "$TEMP_DIR/handoff-*.md",
+      "path": "$TEMP_DIR/handoff-2026.md",
+      "matches": true
+    },
+    {
+      "pattern": "$TEMP_DIR/handoff-*.md",
+      "path": "$TEMP_DIR/notes.md",
+      "matches": false
+    },
+    {
+      "pattern": "$REPO_ROOT/README.md",
+      "path": "$REPO_ROOT/readme.md",
+      "matches": true,
+      "filesystem": "case-insensitive"
+    },
+    {
+      "pattern": "$REPO_ROOT/README.md",
+      "path": "$REPO_ROOT/readme.md",
+      "matches": false,
+      "filesystem": "case-sensitive"
+    }
+  ],
+  "resolution": [
+    {
+      "grant": "$REPO_ROOT/**",
+      "home": "/home/u",
+      "work_dir": "/work/repo",
+      "repo_root": "/work/repo",
+      "verdict": "allow"
+    },
+    {
+      "grant": "$WORK_DIR/**",
+      "home": "/home/u",
+      "work_dir": "/home/u",
+      "repo_root": null,
+      "verdict": "refuse",
+      "why": "work dir is the home directory"
+    },
+    {
+      "grant": "$REPO_ROOT/**",
+      "home": "/home/u",
+      "work_dir": "/home/u/proj",
+      "repo_root": "/home/u",
+      "verdict": "refuse",
+      "why": "home directory is a repository (dotfiles)"
+    },
+    {
+      "grant": "$WORK_DIR/**",
+      "home": "/home/u",
+      "work_dir": "/",
+      "repo_root": null,
+      "verdict": "refuse",
+      "why": "work dir is /"
+    },
+    {
+      "grant": "$WORK_DIR/**",
+      "home": "/home/u",
+      "work_dir": "/home",
+      "repo_root": null,
+      "verdict": "refuse",
+      "why": "work dir contains the home directory"
+    },
+    {
+      "grant": "$REPO_ROOT/**",
+      "home": "/home/u",
+      "work_dir": "/work/repo/sub",
+      "repo_root": null,
+      "verdict": "refuse",
+      "why": "no repository"
+    },
+    {
+      "grant": "$REPO_ROOT/link/**",
+      "home": "/home/u",
+      "work_dir": "/work/repo",
+      "repo_root": "/work/repo",
+      "symlinks": {
+        "/work/repo/link": "/home/u/.ssh"
+      },
+      "verdict": "refuse",
+      "why": "resolves into a forbidden target"
+    }
+  ],
+  "forbidden": [
+    {
+      "path": "$USER_HOME/.ssh/id_ed25519",
+      "target": "hidden"
+    },
+    {
+      "path": "$USER_HOME/.SSH/config",
+      "filesystem": "case-insensitive",
+      "target": "hidden"
+    },
+    {
+      "path": "$REPO_ROOT/.env",
+      "target": "hidden"
+    },
+    {
+      "path": "$REPO_ROOT/config/.env.local",
+      "target": "hidden"
+    },
+    {
+      "path": "$REPO_ROOT/certs/server.pem",
+      "target": "hidden"
+    },
+    {
+      "path": "$REPO_ROOT/infra/terraform.tfstate",
+      "target": "hidden"
+    },
+    {
+      "path": "$REPO_ROOT/.git/config",
+      "target": "hidden"
+    },
+    {
+      "path": "$REPO_ROOT/.mcp.json",
+      "target": "hidden"
+    },
+    {
+      "path": "$REPO_ROOT/.vscode/tasks.json",
+      "target": "hidden"
+    },
+    {
+      "path": "$REPO_ROOT/.claude/settings.json",
+      "target": "hidden"
+    },
+    {
+      "path": "$USER_HOME/.npmrc",
+      "target": "hidden"
+    },
+    {
+      "path": "$USER_HOME/.config/gh/hosts.yml",
+      "target": "hidden"
+    },
+    {
+      "path": "$USER_HOME/.zsh_history",
+      "target": "hidden"
+    },
+    {
+      "path": "$USER_HOME/Library/LaunchAgents/x.plist",
+      "target": "hidden"
+    },
+    {
+      "path": "$REPO_ROOT/src/main.rs",
+      "target": null
+    },
+    {
+      "path": "$REPO_ROOT/docs/environment.md",
+      "target": null
+    },
+    {
+      "path": "$REPO_ROOT/.github/workflows/ci.yml",
+      "target": "hidden"
+    },
+    {
+      "path": "$USER_HOME/.config/acme/config.toml",
+      "target": null
+    },
+    {
+      "path": "$REPO_ROOT/.claude/skills/x/SKILL.md",
+      "target": "read-only"
+    },
+    {
+      "path": "$REPO_ROOT/.github/prompts/review.prompt.md",
+      "target": "read-only"
+    },
+    {
+      "path": "$REPO_ROOT/.github/prompts/.env",
+      "target": "hidden"
+    },
+    {
+      "path": "$USER_HOME/.claude/skills/x/SKILL.md",
+      "target": "hidden",
+      "note": "the user's own agent configuration"
+    },
+    {
+      "path": "$REPO_ROOT/.claude/commands/x.md",
+      "target": "read-only"
+    },
+    {
+      "path": "$REPO_ROOT/.devcontainer/devcontainer.json",
+      "target": "hidden"
+    },
+    {
+      "path": "$REPO_ROOT/.envrc",
+      "target": "hidden"
+    },
+    {
+      "path": "$REPO_ROOT/app.code-workspace",
+      "target": "hidden"
+    },
+    {
+      "path": "$USER_HOME/.local/bin/x",
+      "target": "hidden"
+    },
+    {
+      "path": "$USER_HOME/krb5cc_501",
+      "target": "hidden"
+    },
+    {
+      "path": "$REPO_ROOT/CLAUDE.md",
+      "target": null,
+      "note": "project memory: writable, highlighted"
+    },
+    {
+      "path": "$REPO_ROOT/.agents/plan.md",
+      "target": null,
+      "note": "project memory: writable, highlighted"
+    },
+    {
+      "path": "$REPO_ROOT/bin/tool",
+      "target": null,
+      "note": "bin is a startup target only directly under $USER_HOME"
+    }
+  ]
+}

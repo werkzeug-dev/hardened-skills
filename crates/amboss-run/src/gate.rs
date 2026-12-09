@@ -16,6 +16,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use amboss_core::command::{self, Class};
+use amboss_core::policy;
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
 
@@ -101,12 +102,7 @@ impl Config {
     }
 
     fn has(&self, field: &str, value: &str) -> bool {
-        let values = self.caps[field].as_array();
-        values.is_some_and(|v| v.iter().any(|x| x == value))
-            // Any `git` value implies `git: read`; any `forge` value implies reading metadata.
-            || (value == "read"
-                && matches!(field, "git" | "forge")
-                && values.is_some_and(|v| !v.is_empty()))
+        policy::has(&self.caps, field, value)
     }
 }
 
@@ -168,20 +164,18 @@ pub fn decide(cfg: &Config, action: &Action) -> Decision {
             )),
             None => Decision::Deny(format!("cannot tell which host {url} is")),
         },
-        Action::Search if cfg.has("web", "search") => Decision::Allow,
-        Action::Search => Decision::Deny("web search needs `web: search`".into()),
+        Action::Search if cfg.has("provider", "search") => Decision::Allow,
+        Action::Search => Decision::Deny("web search needs `provider: search`".into()),
         // amboss's own tools check their input when they run; the stand-ins for the user's
         // servers forward to the broker, which checks the grant again and confirms each call.
         Action::Mcp { server, .. } if server == "amboss" => Decision::Allow,
         Action::Mcp { server, tool } => {
-            let name = format!("{server}/{tool}");
-            let granted = cfg.caps["mcp"]
-                .as_array()
-                .is_some_and(|v| v.iter().any(|t| t == name.as_str()));
-            if granted {
+            if policy::mcp_grant(&cfg.caps, server, tool).is_some() {
                 Decision::Allow
             } else {
-                Decision::Deny(format!("the MCP tool {name} is not granted to this skill"))
+                Decision::Deny(format!(
+                    "the MCP tool {server}/{tool} is not granted to this skill"
+                ))
             }
         }
         Action::Other(tool) => {
@@ -359,7 +353,7 @@ pub fn decide_argv(cfg: &Config, argv: &[String]) -> Decision {
         return Decision::Allow;
     }
     let line = argv.join(" ");
-    match command::classify(argv, &cfg.context) {
+    match command::classify(argv) {
         Class::Needs(needs) => {
             let mut outward = false;
             for (field, value) in &needs {
@@ -377,21 +371,19 @@ pub fn decide_argv(cfg: &Config, argv: &[String]) -> Decision {
             }
         }
         Class::Never => Decision::Deny(format!(
-            "`{line}` is never allowed here (publishing, privilege changes, opening things outside \
-the sandbox and git configuration have no capability)"
+            "`{line}` is never allowed (publishing, privilege changes, opening things outside the \
+sandbox, credentialed CLIs and git configuration have no capability)"
         )),
         Class::Uncovered => Decision::Deny(format!("`{line}` is not covered by any capability")),
         Class::Plain => {
-            let listed = cfg.caps["commands"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
+            let listed = policy::strings(&cfg.caps["tools"])
+                .iter()
+                .filter(|t| !policy::is_package(t))
                 .any(|p| command::matches(p, argv, &which));
             if listed || cfg.has("run", "project-code") {
                 Decision::Allow
             } else {
-                Decision::Deny(format!("`{program}` is not in this skill's commands"))
+                Decision::Deny(format!("`{program}` is not in this skill's tools"))
             }
         }
     }
@@ -407,7 +399,7 @@ fn which(name: &str) -> Option<PathBuf> {
 fn is_outward(field: &str, value: &str) -> bool {
     matches!(
         (field, value),
-        ("git", "push") | ("forge", "issues:write" | "pulls:write") | ("run", "agents")
+        ("git", "push") | ("forge", "write") | ("run", "agents")
     )
 }
 
@@ -444,9 +436,9 @@ mod tests {
 
     #[test]
     fn bash_decisions() {
-        let c = cfg(json!({ "git": ["read", "commit"], "run": ["project-code"] }));
+        let c = cfg(json!({ "git": ["read", "local"], "run": ["project-code"] }));
         assert_eq!(bash(&c, "git -C /x --no-pager status"), Decision::Allow);
-        let forge = cfg(json!({ "forge": ["pulls:read"] }));
+        let forge = cfg(json!({ "services": { "forge": { "access": ["read"] } } }));
         assert_eq!(bash(&forge, "gh repo view --json name"), Decision::Allow);
         assert!(matches!(bash(&c, "gh repo view"), Decision::Deny(_)));
         assert_eq!(
@@ -477,13 +469,20 @@ mod tests {
             Decision::Allow
         );
 
-        let ro =
-            cfg(json!({ "commands": ["mktemp -d"], "forge": ["issues:read", "issues:write"] }));
+        let ro = cfg(json!({
+            "tools": ["mktemp -d"],
+            "services": { "forge": { "access": ["read", "write"] } }
+        }));
         assert_eq!(bash(&ro, "ls -la && mktemp -d"), Decision::Allow);
         assert!(matches!(bash(&ro, "mktemp -d x"), Decision::Deny(_)));
         assert!(matches!(bash(&ro, "open index.html"), Decision::Deny(_)));
         assert!(matches!(bash(&ro, "cargo test"), Decision::Deny(_)));
         assert_eq!(bash(&ro, "gh issue view 3"), Decision::Allow);
+        assert!(matches!(bash(&ro, "gh pr merge 3"), Decision::Deny(_)));
+        assert!(matches!(
+            bash(&ro, "gcloud projects list"),
+            Decision::Deny(_)
+        ));
         assert_eq!(
             bash(&ro, "gh issue comment 3 --body hi"),
             Decision::Confirm("gh issue comment 3 --body hi".into())
@@ -492,7 +491,9 @@ mod tests {
 
     #[test]
     fn action_decisions() {
-        let c = cfg(json!({ "mcp": ["github/get_issue"] }));
+        let c = cfg(json!({ "services": {
+            "gh": { "access": ["read"], "via": { "mcp": "github" }, "tools": ["get_issue"] }
+        } }));
         let edit = |p: &str| decide(&c, &Action::Edit(vec![p.into()]));
         assert_eq!(edit("/run/ws/a.md"), Decision::Allow);
         assert_eq!(edit("docs/a.md"), Decision::Allow);

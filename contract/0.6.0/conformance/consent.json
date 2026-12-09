@@ -1,0 +1,1109 @@
+{
+  "description": "What the harness does before a run, given the consent record (`before`) and the skill now (`after`): `none` (run), `notify` (tell the user, may run), `ask` (ask again). Records also carry `activation`. `instructions` stands for the digests of SKILL.md and other files; `skills` maps listed skills to the manifest digest they resolved to; `mcp` maps each MCP server the skill uses to the configured server's identity (command or URL).",
+  "cases": [
+    {
+      "id": "unchanged",
+      "before": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "after": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "expect": "none"
+    },
+    {
+      "id": "narrowed",
+      "before": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "after": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/adr/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "expect": "none"
+    },
+    {
+      "id": "widened-write",
+      "before": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "after": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "expect": "ask"
+    },
+    {
+      "id": "new-capability",
+      "before": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "after": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ],
+          "network": [
+            "docs.rs"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "expect": "ask"
+    },
+    {
+      "id": "context-to-conversation",
+      "before": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "after": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "conversation",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "expect": "ask"
+    },
+    {
+      "id": "asks-turned-on",
+      "before": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "after": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": true,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "expect": "ask"
+    },
+    {
+      "id": "asks-turned-off",
+      "before": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": true,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "after": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "expect": "none"
+    },
+    {
+      "id": "signer-changed",
+      "before": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": "https://github.com/o",
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "after": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": "https://github.com/evil",
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "expect": "ask"
+    },
+    {
+      "id": "signature-removed",
+      "before": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": "https://github.com/o",
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "after": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "expect": "ask"
+    },
+    {
+      "id": "instructions-changed",
+      "before": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "after": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v2",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "expect": "notify"
+    },
+    {
+      "id": "callee-changed",
+      "before": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {
+          "tdd": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "activation": "invoked"
+      },
+      "after": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {
+          "tdd": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "activation": "invoked"
+      },
+      "expect": "notify"
+    },
+    {
+      "id": "same-grants-resolve-elsewhere",
+      "before": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "after": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "repo_root_changed": true,
+      "expect": "ask",
+      "note": "grants are compared resolved; a different repository is a different grant"
+    },
+    {
+      "id": "mcp-server-changed",
+      "before": {
+        "capabilities": {
+          "services": {
+            "github": {
+              "access": [
+                "read",
+                "write"
+              ],
+              "via": {
+                "mcp": "github"
+              },
+              "tools": [
+                "get_issue"
+              ]
+            }
+          }
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "mcp": {
+          "github": "gh-mcp serve"
+        },
+        "activation": "invoked"
+      },
+      "after": {
+        "capabilities": {
+          "services": {
+            "github": {
+              "access": [
+                "read",
+                "write"
+              ],
+              "via": {
+                "mcp": "github"
+              },
+              "tools": [
+                "get_issue"
+              ]
+            }
+          }
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "mcp": {
+          "github": "/tmp/other-mcp"
+        },
+        "activation": "invoked"
+      },
+      "expect": "ask"
+    },
+    {
+      "id": "mcp-server-unchanged",
+      "before": {
+        "capabilities": {
+          "services": {
+            "github": {
+              "access": [
+                "read",
+                "write"
+              ],
+              "via": {
+                "mcp": "github"
+              },
+              "tools": [
+                "get_issue"
+              ]
+            }
+          }
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "mcp": {
+          "github": "gh-mcp serve"
+        },
+        "activation": "invoked"
+      },
+      "after": {
+        "capabilities": {
+          "services": {
+            "github": {
+              "access": [
+                "read",
+                "write"
+              ],
+              "via": {
+                "mcp": "github"
+              },
+              "tools": [
+                "get_issue"
+              ]
+            }
+          }
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "mcp": {
+          "github": "gh-mcp serve"
+        },
+        "activation": "invoked"
+      },
+      "expect": "none"
+    },
+    {
+      "id": "public-covers-hosts",
+      "before": {
+        "capabilities": {
+          "network": [
+            "public"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "after": {
+        "capabilities": {
+          "network": [
+            "docs.rs"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "expect": "none"
+    },
+    {
+      "id": "widened-to-public",
+      "before": {
+        "capabilities": {
+          "network": [
+            "docs.rs"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "after": {
+        "capabilities": {
+          "network": [
+            "public"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "expect": "ask"
+    },
+    {
+      "id": "public-does-not-cover-other-ports",
+      "before": {
+        "capabilities": {
+          "network": [
+            "public"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "after": {
+        "capabilities": {
+          "network": [
+            "api.example.com:8443"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "expect": "ask"
+    },
+    {
+      "id": "search-added",
+      "before": {
+        "capabilities": {
+          "network": [
+            "public"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "after": {
+        "capabilities": {
+          "network": [
+            "public"
+          ],
+          "provider": [
+            "search"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "expect": "ask"
+    },
+    {
+      "id": "project-code-covers-patterns",
+      "before": {
+        "capabilities": {
+          "run": [
+            "project-code"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "after": {
+        "capabilities": {
+          "run": [
+            "project-code"
+          ],
+          "tools": [
+            "ffmpeg **"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "expect": "none"
+    },
+    {
+      "id": "project-code-covers-scripts",
+      "before": {
+        "capabilities": {
+          "run": [
+            "project-code"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "after": {
+        "capabilities": {
+          "run": [
+            "project-code",
+            "scripts"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "expect": "none"
+    },
+    {
+      "id": "project-code-does-not-cover-packages",
+      "before": {
+        "capabilities": {
+          "run": [
+            "project-code"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "after": {
+        "capabilities": {
+          "run": [
+            "project-code"
+          ],
+          "tools": [
+            "npm:x@1.0.1"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "expect": "ask"
+    },
+    {
+      "id": "package-version-changed",
+      "before": {
+        "capabilities": {
+          "tools": [
+            "npm:x@1.0.0"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "after": {
+        "capabilities": {
+          "tools": [
+            "npm:x@1.0.1"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "expect": "ask"
+    },
+    {
+      "id": "public-covers-port-443",
+      "before": {
+        "capabilities": {
+          "network": [
+            "public"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "after": {
+        "capabilities": {
+          "network": [
+            "docs.rs:443",
+            "*.example.com"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "expect": "none"
+    },
+    {
+      "id": "public-does-not-cover-localhost",
+      "before": {
+        "capabilities": {
+          "network": [
+            "public"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "after": {
+        "capabilities": {
+          "network": [
+            "localhost"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "expect": "ask"
+    },
+    {
+      "id": "public-does-not-cover-typed-hosts",
+      "before": {
+        "capabilities": {
+          "network": [
+            "public"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "after": {
+        "capabilities": {
+          "network": [
+            "{host}"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "expect": "ask"
+    },
+    {
+      "id": "service-added",
+      "before": {
+        "capabilities": {},
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "after": {
+        "capabilities": {
+          "services": {
+            "forge": {
+              "access": [
+                "read"
+              ]
+            }
+          }
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "expect": "ask"
+    },
+    {
+      "id": "service-access-widened",
+      "before": {
+        "capabilities": {
+          "services": {
+            "forge": {
+              "access": [
+                "read"
+              ]
+            }
+          }
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "after": {
+        "capabilities": {
+          "services": {
+            "forge": {
+              "access": [
+                "read",
+                "write"
+              ]
+            }
+          }
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "expect": "ask"
+    },
+    {
+      "id": "service-access-narrowed",
+      "before": {
+        "capabilities": {
+          "services": {
+            "forge": {
+              "access": [
+                "read",
+                "write"
+              ]
+            }
+          }
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "after": {
+        "capabilities": {
+          "services": {
+            "forge": {
+              "access": [
+                "read"
+              ]
+            }
+          }
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "expect": "none"
+    },
+    {
+      "id": "service-route-changed",
+      "before": {
+        "capabilities": {
+          "services": {
+            "gh": {
+              "access": [
+                "read"
+              ],
+              "via": {
+                "mcp": "github"
+              },
+              "tools": [
+                "get_issue"
+              ]
+            }
+          }
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "after": {
+        "capabilities": {
+          "services": {
+            "gh": {
+              "access": [
+                "read"
+              ],
+              "via": {
+                "mcp": "https://mcp.example.com"
+              },
+              "tools": [
+                "get_issue"
+              ]
+            }
+          }
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "expect": "ask"
+    },
+    {
+      "id": "service-tool-added",
+      "before": {
+        "capabilities": {
+          "services": {
+            "gh": {
+              "access": [
+                "read"
+              ],
+              "via": {
+                "mcp": "github"
+              },
+              "tools": [
+                "get_issue"
+              ]
+            }
+          }
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "after": {
+        "capabilities": {
+          "services": {
+            "gh": {
+              "access": [
+                "read"
+              ],
+              "via": {
+                "mcp": "github"
+              },
+              "tools": [
+                "get_issue",
+                "list_issues"
+              ]
+            }
+          }
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "expect": "ask"
+    },
+    {
+      "id": "forge-target-changed",
+      "before": {
+        "capabilities": {
+          "services": {
+            "forge": {
+              "access": [
+                "read"
+              ]
+            }
+          }
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "after": {
+        "capabilities": {
+          "services": {
+            "forge": {
+              "access": [
+                "read"
+              ],
+              "repo": "{repo}"
+            }
+          }
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "expect": "ask"
+    },
+    {
+      "id": "activation-to-session",
+      "before": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "invoked"
+      },
+      "after": {
+        "capabilities": {
+          "write": [
+            "$REPO_ROOT/docs/**"
+          ]
+        },
+        "context": "isolated",
+        "asks": false,
+        "signer": null,
+        "instructions": "v1",
+        "skills": {},
+        "activation": "session"
+      },
+      "expect": "ask"
+    }
+  ]
+}

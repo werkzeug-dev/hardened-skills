@@ -37,10 +37,13 @@ pub struct Roots {
     pub home: PathBuf,
     pub work_dir: PathBuf,
     pub repo_root: Option<PathBuf>,
-    /// The user's OS temp directory (`$TEMP_DIR`).
+    /// `$TEMP_DIR`: a private (0700) directory for hardened skills in the OS temp directory.
     pub temp: PathBuf,
     /// This skill's persistent directory (`$SKILL_STATE`), created on first use.
     pub skill_state: PathBuf,
+    /// `$OUTPUT_DIR`, relative to the project: `output/<name>` (README "Paths": the default; amboss
+    /// does not let the user pick another yet).
+    pub output: String,
 }
 
 impl Roots {
@@ -53,8 +56,9 @@ impl Roots {
             home: home.canonicalize()?,
             work_dir,
             repo_root,
-            temp: std::env::temp_dir().canonicalize()?,
+            temp: private_temp(&std::env::temp_dir().canonicalize()?.join("hardened-skills"))?,
             skill_state: PathBuf::new(),
+            output: "output/skill".into(),
         })
     }
 
@@ -63,6 +67,26 @@ impl Roots {
     pub fn project(&self) -> &Path {
         self.repo_root.as_deref().unwrap_or(&self.work_dir)
     }
+}
+
+/// `dir`, created with mode 0700 if missing; refused if it is not a directory of ours.
+fn private_temp(dir: &Path) -> Result<PathBuf> {
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+    if let Err(e) = fs::DirBuilder::new().mode(0o700).create(dir)
+        && e.kind() != std::io::ErrorKind::AlreadyExists
+    {
+        return Err(e).with_context(|| format!("creating {}", dir.display()));
+    }
+    let meta = fs::symlink_metadata(dir)?;
+    let uid = fs::metadata(std::env::var_os("HOME").context("HOME is not set")?)?.uid();
+    if !meta.is_dir() || meta.uid() != uid {
+        bail!(
+            "{} is not a directory you own; refusing it as $TEMP_DIR",
+            dir.display()
+        );
+    }
+    fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
+    Ok(dir.to_path_buf())
 }
 
 fn repo_root(dir: &Path) -> Option<PathBuf> {
@@ -99,6 +123,8 @@ pub struct Grants {
     /// File-name patterns directly in `$TEMP_DIR`: copied in when listed, copied back when written.
     pub temp_read: Vec<String>,
     pub temp_write: Vec<String>,
+    /// `$OUTPUT_DIR` relative to the project, when granted: new files only.
+    pub output: Option<String>,
 }
 
 impl Grants {
@@ -118,6 +144,7 @@ impl Grants {
             state_write: false,
             temp_read: Vec::new(),
             temp_write: Vec::new(),
+            output: None,
         };
         for (field, write) in [("read", false), ("write", true)] {
             for path in caps[field].as_array().into_iter().flatten() {
@@ -175,6 +202,15 @@ skill from inside a project",
                         }
                         continue;
                     }
+                    "$OUTPUT_DIR" => {
+                        grants.output = Some(roots.output.clone());
+                        [roots.output.as_str(), rest]
+                            .iter()
+                            .filter(|s| !s.is_empty())
+                            .copied()
+                            .collect::<Vec<_>>()
+                            .join("/")
+                    }
                     other => bail!("unknown placeholder {other}"),
                 };
                 let rel = if rel.is_empty() { "**".into() } else { rel };
@@ -190,9 +226,15 @@ skill from inside a project",
 
     #[must_use]
     pub fn has(&self, field: &str, value: &str) -> bool {
-        self.caps[field]
-            .as_array()
-            .is_some_and(|v| v.iter().any(|x| x == value))
+        policy::has(&self.caps, field, value)
+    }
+
+    /// Whether `rel` lies in `$OUTPUT_DIR`, where only new files may be written.
+    #[must_use]
+    pub fn in_output(&self, rel: &str) -> bool {
+        self.output
+            .as_deref()
+            .is_some_and(|o| rel == o || rel.starts_with(&format!("{o}/")))
     }
 
     /// `git` values that need the repository's git directory in the clone.
@@ -324,7 +366,9 @@ fn prune(
         let meta = fs::symlink_metadata(&path)?;
         if name == ".git" && ws.git {
             // kept for `git` capabilities; never part of the patch
-        } else if name == ".git" || policy::forbidden(&rel, false) {
+        } else if name == ".git"
+            || (policy::forbidden(&rel, false) && !(meta.is_dir() && policy::holds_read_only(&rel)))
+        {
             remove(&path, &meta)?;
             ws.hidden += 1;
         } else if meta.is_dir() {
@@ -488,10 +532,13 @@ fn collect(dir: &Path, prefix: &str, out: &mut BTreeSet<String>) -> Result<()> {
     for entry in &entries {
         let name = entry.file_name().to_string_lossy().into_owned();
         let rel = join(prefix, &name);
-        if name == ".git" || policy::forbidden(&rel, false) {
+        let dir = fs::symlink_metadata(entry.path())?.is_dir();
+        if name == ".git"
+            || (policy::forbidden(&rel, false) && !(dir && policy::holds_read_only(&rel)))
+        {
             continue;
         }
-        if fs::symlink_metadata(entry.path())?.is_dir() {
+        if dir {
             collect(&entry.path(), &rel, out)?;
         } else {
             out.insert(rel);
@@ -526,6 +573,7 @@ mod tests {
             repo_root: Some(dir.join("proj")),
             temp: dir.join("ostmp"),
             skill_state: dir.join("state"),
+            output: "output/x".into(),
         }
     }
 
@@ -665,14 +713,17 @@ mod tests {
             repo_root: Some(dir.join("proj")),
             temp: dir.join("ostmp"),
             skill_state: dir.join("state"),
+            output: "output/x".into(),
         };
         let caps = json!({
             "read": ["$REPO_ROOT", "$USER_HOME/.config/acme/*.toml"],
-            "write": ["$WORK_DIR/out/**", "$SKILL_STATE/**"]
+            "write": ["$WORK_DIR/out/**", "$SKILL_STATE/**", "$OUTPUT_DIR/**"]
         });
         let g = Grants::resolve(&caps, &roots).unwrap();
+        assert!(g.writes("output/x/report.html") && g.in_output("output/x/report.html"));
+        assert!(!g.in_output("output/xy/report.html"));
         assert_eq!(g.read, ["**"]);
-        assert_eq!(g.write, ["sub/out/**"]);
+        assert_eq!(g.write, ["sub/out/**", "output/x/**"]);
         assert_eq!(g.home_read, [dir.join("home/.config/acme")]);
         assert!(g.state_read && g.state_write);
         let home_repo = Roots {

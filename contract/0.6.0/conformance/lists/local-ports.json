@@ -1,0 +1,30 @@
+{
+  "description": "Local ports a `localhost:<port>` route (README.md#local-apps) may never reach, besides the harness's and the broker's own: debuggers, container runtimes, databases and device bridges.",
+  "debuggers": [
+    9222,
+    9229,
+    5005,
+    5678,
+    2345
+  ],
+  "container_runtimes": [
+    2375,
+    2376,
+    10250
+  ],
+  "databases": [
+    5432,
+    3306,
+    6379,
+    27017,
+    9200,
+    11211,
+    5984,
+    8086
+  ],
+  "device_bridges": [
+    5037,
+    5555,
+    62078
+  ]
+}

@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::LazyLock;
 
 use anyhow::{Context, Result};
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
 use crate::command::{self, Class};
 use crate::{glob, skill};
@@ -19,37 +19,68 @@ static VALIDATOR: LazyLock<jsonschema::Validator> = LazyLock::new(|| {
 });
 
 const FORBIDDEN_LIST: &str =
-    include_str!("../../../contract/0.5.0/conformance/lists/forbidden.json");
+    include_str!("../../../contract/0.6.0/conformance/lists/forbidden.json");
 const REVIEW_LIST: &str =
-    include_str!("../../../contract/0.5.0/conformance/lists/review-highlight.json");
+    include_str!("../../../contract/0.6.0/conformance/lists/review-highlight.json");
 const CODE_LIST: &str =
-    include_str!("../../../contract/0.5.0/conformance/lists/code-extensions.json");
+    include_str!("../../../contract/0.6.0/conformance/lists/code-extensions.json");
 
-fn list(json: &str, keys: &[&str]) -> Vec<String> {
-    let v: Value = serde_json::from_str(json).expect("contract list is JSON");
-    keys.iter()
-        .flat_map(|k| v[k].as_array().expect("list").iter())
+/// Frontmatter keys a hardened SKILL.md may have.
+pub const FRONTMATTER_KEYS: &[&str] = &[
+    "name",
+    "description",
+    "license",
+    "compatibility",
+    "metadata",
+    skill::HARDENED,
+];
+
+/// The strings in a JSON array (nothing for anything else).
+#[must_use]
+pub fn strings(v: &Value) -> Vec<String> {
+    v.as_array()
+        .into_iter()
+        .flatten()
         .filter_map(|s| s.as_str().map(str::to_owned))
         .collect()
 }
 
-/// Forbidden anywhere in a path.
-static FORBIDDEN_ANYWHERE: LazyLock<Vec<String>> = LazyLock::new(|| {
-    list(
-        FORBIDDEN_LIST,
-        &["credentials", "agent_configuration", "vcs_internals"],
-    )
-});
-/// Forbidden directly under the home directory.
-static FORBIDDEN_HOME: LazyLock<Vec<String>> =
-    LazyLock::new(|| list(FORBIDDEN_LIST, &["private_data", "startup_and_persistence"]));
+fn parse(json: &str) -> Value {
+    serde_json::from_str(json).expect("contract list is JSON")
+}
+
+static FORBIDDEN: LazyLock<Value> = LazyLock::new(|| parse(FORBIDDEN_LIST));
+
+/// Entries of `group` (`hidden`, `read_only`) whose category applies anywhere, or only directly
+/// under the home directory.
+fn entries(group: &str, home_only: bool) -> Vec<String> {
+    let homes = strings(&FORBIDDEN["home_only"]);
+    FORBIDDEN[group]
+        .as_object()
+        .expect("forbidden list group")
+        .iter()
+        .filter(|(category, _)| homes.contains(category) == home_only)
+        .flat_map(|(_, list)| strings(list))
+        .collect()
+}
+
+static HIDDEN_ANYWHERE: LazyLock<Vec<String>> = LazyLock::new(|| entries("hidden", false));
+static HIDDEN_HOME: LazyLock<Vec<String>> = LazyLock::new(|| entries("hidden", true));
+static READ_ONLY: LazyLock<Vec<String>> = LazyLock::new(|| entries("read_only", false));
 static REVIEW: LazyLock<Vec<String>> = LazyLock::new(|| {
-    list(
-        REVIEW_LIST,
-        &["agent_instructions", "hooks_and_tasks", "ci"],
-    )
+    let v = parse(REVIEW_LIST);
+    [
+        "agent_instructions",
+        "hooks_and_tasks",
+        "build_and_toolchain",
+        "dependencies",
+    ]
+    .iter()
+    .flat_map(|k| strings(&v[k]))
+    .collect()
 });
-static CODE_EXTENSIONS: LazyLock<Vec<String>> = LazyLock::new(|| list(CODE_LIST, &["extensions"]));
+static CODE_EXTENSIONS: LazyLock<Vec<String>> =
+    LazyLock::new(|| strings(&parse(CODE_LIST)["extensions"]));
 
 /// File extensions that make a file code (lower case).
 #[must_use]
@@ -57,19 +88,35 @@ pub fn code_extensions() -> &'static [String] {
     &CODE_EXTENSIONS
 }
 
-/// Forbidden-target entries for the sandbox: (entry, applies only directly under home).
+/// Hidden forbidden-target entries for the sandbox: (entry, applies only directly under home).
 pub fn forbidden_entries() -> impl Iterator<Item = (&'static str, bool)> {
-    FORBIDDEN_ANYWHERE
+    HIDDEN_ANYWHERE
         .iter()
         .map(|e| (e.as_str(), false))
-        .chain(FORBIDDEN_HOME.iter().map(|e| (e.as_str(), true)))
+        .chain(HIDDEN_HOME.iter().map(|e| (e.as_str(), true)))
 }
 
-/// Whether `rel` (relative to a root, `/`-separated) is or lies in a forbidden target. With
-/// `home`, the root is the user's home directory and the home-only lists apply too. Matching is
-/// case-insensitive.
+/// Read-only forbidden-target entries (committed agent instructions), carved out of hidden ones
+/// (`.claude/skills` in `.claude`) outside the home directory.
 #[must_use]
-pub fn forbidden(rel: &str, home: bool) -> bool {
+pub fn read_only_entries() -> &'static [String] {
+    &READ_ONLY
+}
+
+/// The forbidden-target class of a path (README "Forbidden targets").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Target {
+    /// Not listed, readable or writable.
+    Hidden,
+    /// Readable under a `read` grant, never writable.
+    ReadOnly,
+}
+
+/// The forbidden-target class of `rel` (relative to a root, `/`-separated), if any. With `home`,
+/// the root is the user's home directory: the home-only categories apply, and read-only entries
+/// directly under it stay hidden (the user's own agent configuration). Case-insensitive.
+#[must_use]
+pub fn target(rel: &str, home: bool) -> Option<Target> {
     let segs: Vec<&str> = rel.split('/').filter(|s| !s.is_empty()).collect();
     let at = |entry: &str, i: usize| {
         let pat: Vec<&str> = entry.split('/').collect();
@@ -79,15 +126,41 @@ pub fn forbidden(rel: &str, home: bool) -> bool {
                 .zip(&segs[i..])
                 .all(|(p, s)| glob::segment(p, s, true))
     };
-    (0..segs.len()).any(|i| FORBIDDEN_ANYWHERE.iter().any(|e| at(e, i)))
-        || (home && FORBIDDEN_HOME.iter().any(|e| at(e, 0)))
+    let hit = |list: &[String], i: usize| list.iter().any(|e| at(e, i));
+    let read_only = |i: usize| !(home && i == 0) && hit(&READ_ONLY, i);
+    let hidden = (0..segs.len()).any(|i| {
+        (hit(&HIDDEN_ANYWHERE, i) || (home && i == 0 && hit(&HIDDEN_HOME, 0))) && !read_only(i)
+    });
+    if hidden {
+        Some(Target::Hidden)
+    } else if (0..segs.len()).any(read_only) {
+        Some(Target::ReadOnly)
+    } else {
+        None
+    }
 }
 
-/// Whether a manifest path (`$PLACEHOLDER/...`) names a forbidden target.
+/// Whether the hidden directory `rel` holds read-only targets to keep (`.claude` holds
+/// `.claude/skills`), so it is walked rather than dropped whole. Outside the home directory.
 #[must_use]
-pub fn forbidden_path(path: &str) -> bool {
+pub fn holds_read_only(rel: &str) -> bool {
+    let name = rel.rsplit('/').next().unwrap_or(rel).to_lowercase();
+    READ_ONLY
+        .iter()
+        .any(|e| e.to_lowercase().starts_with(&format!("{name}/")))
+}
+
+/// Whether `rel` is or lies in a hidden target ([`target`]).
+#[must_use]
+pub fn forbidden(rel: &str, home: bool) -> bool {
+    target(rel, home) == Some(Target::Hidden)
+}
+
+/// The forbidden-target class of a manifest path (`$PLACEHOLDER/...`).
+#[must_use]
+pub fn target_path(path: &str) -> Option<Target> {
     let (root, rest) = path.split_once('/').unwrap_or((path, ""));
-    forbidden(rest, root == "$USER_HOME")
+    target(rest, root == "$USER_HOME")
 }
 
 /// Whether changes to `rel` (relative to the project) must be highlighted at review.
@@ -104,27 +177,30 @@ pub fn highlight_in_review(rel: &str) -> bool {
     })
 }
 
-/// Capability fields in canonical order, with their values in canonical order (enums only).
+/// List-valued capability fields in canonical order, with their values in canonical order (enums
+/// only). `services` follows them.
 const FIELDS: &[(&str, &[&str])] = &[
     ("read", &[]),
     ("write", &[]),
-    (
-        "git",
-        &["read", "branch", "commit", "rewrite", "worktree", "push"],
-    ),
-    (
-        "forge",
-        &["issues:read", "issues:write", "pulls:read", "pulls:write"],
-    ),
-    ("run", &["project-code", "install", "agents"]),
-    ("commands", &[]),
+    ("git", &["read", "local", "push"]),
+    ("run", &["project-code", "install", "scripts", "agents"]),
+    ("tools", &[]),
     ("network", &[]),
-    ("web", &["search"]),
-    ("mcp", &[]),
+    ("provider", &["search"]),
+    ("browser", &["isolated", "session"]),
 ];
 
-/// Canonical capabilities: known values in contract order, implied values added, empty fields
-/// and reads covered by an identical write dropped. Unknown values are kept for the schema to reject.
+/// Whether a `tools` entry is a package (`npm:x@1.2.3`) rather than a program pattern.
+#[must_use]
+pub fn is_package(tool: &str) -> bool {
+    ["npm:", "pypi:", "cargo:", "go:"]
+        .iter()
+        .any(|p| tool.starts_with(p))
+}
+
+/// Canonical capabilities: known values in contract order, implied values added, empty fields,
+/// reads covered by an identical write and program patterns covered by `run: project-code`
+/// dropped. Unknown values are kept for the schema to reject.
 #[must_use]
 pub fn normalize(caps: &Value) -> Value {
     let get = |field: &str| -> Vec<Value> {
@@ -134,10 +210,10 @@ pub fn normalize(caps: &Value) -> Value {
             .unwrap_or_default()
     };
     let mut run = get("run");
-    let needs_code = get("git").contains(&json!("commit")) || run.contains(&json!("install"));
-    if needs_code && !run.contains(&json!("project-code")) {
-        run.push(json!("project-code"));
+    if run.iter().any(|v| v == "install") && !run.iter().any(|v| v == "project-code") {
+        run.push("project-code".into());
     }
+    let code = run.iter().any(|v| v == "project-code");
     let writes = get("write");
     let mut out = Map::new();
     for (field, order) in FIELDS {
@@ -147,8 +223,10 @@ pub fn normalize(caps: &Value) -> Value {
                 .into_iter()
                 .filter(|p| !writes.contains(p))
                 .collect(),
-            // `run: project-code` already allows every command.
-            "commands" if run.contains(&json!("project-code")) => Vec::new(),
+            "tools" if code => get("tools")
+                .into_iter()
+                .filter(|t| t.as_str().is_some_and(is_package))
+                .collect(),
             _ => get(field),
         };
         let mut seen = Vec::new();
@@ -164,13 +242,56 @@ pub fn normalize(caps: &Value) -> Value {
             out.insert((*field).into(), Value::Array(values));
         }
     }
+    if let Some(services) = caps
+        .get("services")
+        .filter(|s| s.as_object().is_some_and(|s| !s.is_empty()))
+    {
+        out.insert("services".into(), services.clone());
+    }
     Value::Object(out)
+}
+
+/// Whether `caps` grant `field: value`. Any `git` value implies `git: read`; `forge` values are
+/// `services.forge.access`, where any access implies `read`.
+#[must_use]
+pub fn has(caps: &Value, field: &str, value: &str) -> bool {
+    let values = if field == "forge" {
+        strings(&caps["services"]["forge"]["access"])
+    } else {
+        strings(&caps[field])
+    };
+    values.iter().any(|v| v == value)
+        || (value == "read" && matches!(field, "git" | "forge") && !values.is_empty())
+}
+
+/// The declared services, `(id, declaration)`.
+pub fn services(caps: &Value) -> impl Iterator<Item = (&str, &Value)> {
+    caps["services"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(id, s)| (id.as_str(), s))
+}
+
+/// The id of the service whose `via: mcp` route is the server `server` and whose `tools` list
+/// `tool`.
+#[must_use]
+pub fn mcp_grant<'a>(caps: &'a Value, server: &str, tool: &str) -> Option<&'a str> {
+    services(caps)
+        .find(|(_, s)| s["via"]["mcp"] == server && strings(&s["tools"]).iter().any(|t| t == tool))
+        .map(|(id, _)| id)
 }
 
 /// `context`: `isolated` (default) or `conversation`.
 #[must_use]
 pub fn context(manifest: &Value) -> &str {
     manifest["context"].as_str().unwrap_or("isolated")
+}
+
+/// `activation`: `invoked` (default) or `session`.
+#[must_use]
+pub fn activation(manifest: &Value) -> &str {
+    manifest["activation"].as_str().unwrap_or("invoked")
 }
 
 /// `asks`: whether an isolated run may ask the user questions.
@@ -198,46 +319,68 @@ pub fn check_manifest(manifest: &Value, name: Option<&str>) -> Vec<String> {
         return errors;
     }
     let caps = &manifest["capabilities"];
-    let strings = |v: &Value| -> Vec<String> {
-        v.as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|s| s.as_str().map(str::to_owned))
-            .collect()
-    };
     for field in ["read", "write"] {
         for path in strings(&caps[field]) {
-            if forbidden_path(&path) {
-                errors.push(format!(
-                    "{field}: {path}: secrets, private data, agent configuration, startup files \
-and VCS internals are never grantable"
-                ));
+            match (target_path(&path), field) {
+                (Some(Target::Hidden), _) => errors.push(format!(
+                    "{field}: {path}: secrets, private data, agent configuration, startup files, \
+CI and VCS internals are never grantable"
+                )),
+                (Some(Target::ReadOnly), "write") => errors.push(format!(
+                    "write: {path}: committed agent instructions are read-only"
+                )),
+                _ => {}
             }
         }
     }
-    let ctx = context(manifest);
-    for pattern in strings(&caps["commands"]) {
+    for pattern in strings(&caps["tools"]).iter().filter(|t| !is_package(t)) {
         let argv: Vec<String> = pattern.split(' ').map(str::to_owned).collect();
-        match command::classify(&argv, ctx) {
+        match command::classify(&argv) {
             Class::Plain => {}
             Class::Never => errors.push(format!(
-                "commands: `{pattern}` is never allowed in a {ctx} skill (publishing, privilege \
-changes, escapes and git configuration have no capability)"
+                "tools: `{pattern}` is never allowed (publishing, privilege changes, escapes and \
+git configuration have no capability)"
             )),
-            Class::Uncovered => errors.push(format!(
-                "commands: `{pattern}` is not covered by any capability"
-            )),
+            Class::Uncovered => {
+                errors.push(format!(
+                    "tools: `{pattern}` is not covered by any capability"
+                ));
+            }
             Class::Needs(needs) => {
                 let wanted: Vec<String> = needs
                     .iter()
-                    .map(|(f, v)| match (f.as_str(), v.as_str()) {
-                        ("forge", "read") => "forge: issues:read` or `forge: pulls:read".into(),
+                    .map(|(f, v)| match f.as_str() {
+                        "forge" => format!("services.forge.access: [{v}]"),
                         _ => format!("{f}: {v}"),
                     })
                     .collect();
                 errors.push(format!(
-                    "commands: `{pattern}` is covered by `{}`; declare that instead",
+                    "tools: `{pattern}` is covered by `{}`; declare that instead",
                     wanted.join("`, `")
+                ));
+            }
+        }
+    }
+    for (id, service) in services(caps) {
+        if let Some(cli) = service["via"]["cli"].as_str() {
+            errors.push(format!(
+                "services.{id}: no vendor profile covers the CLI `{cli}`; cli routes are refused \
+until the conformance suite carries one"
+            ));
+        }
+        if service.get("env").is_some() {
+            errors.push(format!(
+                "services.{id}.env: no vendor profile lists neutral environment names for this route"
+            ));
+        }
+        let route = strings(&service["via"]["http"]);
+        for cred in service["credentials"].as_array().into_iter().flatten() {
+            if let Some(host) = cred["host"]
+                .as_str()
+                .filter(|h| !route.iter().any(|r| r == h))
+            {
+                errors.push(format!(
+                    "services.{id}.credentials: {host} is not a host of the route"
                 ));
             }
         }
@@ -252,32 +395,34 @@ changes, escapes and git configuration have no capability)"
     errors
 }
 
-/// Schema errors in words: path and command patterns are regexes in the schema.
+/// Schema errors in words: paths, tools and hosts are regexes in the schema.
 fn humanize(at: &str, instance: &Value, raw: &str) -> String {
     let value = instance.as_str().unwrap_or_default();
     if at.starts_with("/capabilities/read/") {
         return format!(
-            "read: {value}: paths start with $REPO_ROOT, $WORK_DIR, $USER_HOME, $TEMP_DIR or \
-$SKILL_STATE (e.g. $REPO_ROOT/docs/**), never `..`; $USER_HOME paths name something below it; \
-$TEMP_DIR paths name files directly in it with a literal prefix (e.g. $TEMP_DIR/handoff-*.md)"
+            "read: {value}: paths start with $REPO_ROOT, $WORK_DIR, $USER_HOME, $TEMP_DIR, \
+$SKILL_STATE or $OUTPUT_DIR (e.g. $REPO_ROOT/docs/**), never `..`; $USER_HOME paths name \
+something below it; $TEMP_DIR paths name files directly in it with a literal prefix (e.g. \
+$TEMP_DIR/handoff-*.md)"
         );
     }
     if at.starts_with("/capabilities/write/") {
         return format!(
-            "write: {value}: paths start with $REPO_ROOT, $WORK_DIR, $TEMP_DIR or $SKILL_STATE \
-($USER_HOME is read-only; use $SKILL_STATE for the skill's own files)"
+            "write: {value}: paths start with $REPO_ROOT, $WORK_DIR, $TEMP_DIR, $SKILL_STATE or \
+$OUTPUT_DIR ($USER_HOME is read-only; use $SKILL_STATE for the skill's own files)"
         );
     }
-    if at.starts_with("/capabilities/commands/") {
+    if at.starts_with("/capabilities/tools/") {
         return format!(
-            "commands: `{value}`: a program name, then literal words or `*` (one argument), \
-optionally ending in `**` (the remaining arguments)"
+            "tools: `{value}`: a package (npm:, pypi:, cargo: or go:<name>@<exact version>), or a \
+program name followed by literal words or `*` (one argument), optionally ending in `**`; never \
+git, forge CLIs, package managers, agent CLIs, shells, interpreters or task runners"
         );
     }
     if at.starts_with("/capabilities/network/") {
         return format!(
-            "network: {value}: a lowercase DNS name, optionally with :port (default 443), or \
-localhost:<port>, or `public` for every public host; no IP addresses or wildcards"
+            "network: {value}: a lowercase DNS name, `*.domain`, `{{label}}.domain` or `{{label}}`, \
+optionally with :port (default 443), or `public`, or `localhost`; no IP addresses"
         );
     }
     if at.is_empty() {
@@ -287,38 +432,29 @@ localhost:<port>, or `public` for every public host; no IP addresses or wildcard
     }
 }
 
-/// The risk class of a skill's capabilities (README "Risk classes"). `mcp_read_only` lists the
-/// MCP tools the harness classifies as read-only.
+/// The risk class of a manifest (README "Risk classes and policy").
 #[must_use]
-pub fn risk_class(caps: &Value, mcp_read_only: &[&str]) -> &'static str {
-    let has = |field: &str, value: &str| {
-        caps[field]
-            .as_array()
-            .is_some_and(|v| v.iter().any(|x| x == value))
-    };
-    let any = |field: &str| caps[field].as_array().is_some_and(|v| !v.is_empty());
-    let outward_mcp = caps["mcp"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .any(|t| !mcp_read_only.contains(&t));
+pub fn risk_class(manifest: &Value) -> &'static str {
+    let caps = &manifest["capabilities"];
+    let has = |field: &str, value: &str| has(caps, field, value);
+    let any = |field: &str| !strings(&caps[field]).is_empty();
+    let access: Vec<Vec<String>> = services(caps).map(|(_, s)| strings(&s["access"])).collect();
     if has("git", "push")
-        || has("forge", "issues:write")
-        || has("forge", "pulls:write")
         || has("run", "agents")
-        || outward_mcp
+        || has("browser", "session")
+        || access.iter().flatten().any(|a| a != "read")
     {
         "outward"
-    } else if has("run", "project-code") || has("run", "install") {
-        "exec"
-    } else if any("network") || any("web") {
-        "network"
-    } else if any("write")
-        || ["branch", "commit", "rewrite", "worktree"]
-            .iter()
-            .any(|v| has("git", v))
+    } else if ["project-code", "install", "scripts"]
+        .iter()
+        .any(|v| has("run", v))
+        || any("tools")
+        || activation(manifest) == "session"
     {
+        "exec"
+    } else if any("network") || any("provider") || any("browser") || !access.is_empty() {
+        "network"
+    } else if any("write") || has("git", "local") {
         "local-write"
     } else {
         "read-only"
@@ -332,8 +468,13 @@ pub fn check_dir(dir: &Path) -> Result<Vec<String>> {
     let mut errors = Vec::new();
     let name = match skill::frontmatter(&src) {
         Ok(fm) => {
-            if fm.get("allowed-tools").is_some() {
-                errors.push("SKILL.md: frontmatter must not contain `allowed-tools`".into());
+            for key in fm.as_object().into_iter().flat_map(|m| m.keys()) {
+                if !FRONTMATTER_KEYS.contains(&key.as_str()) {
+                    errors.push(format!(
+                        "SKILL.md: frontmatter must not contain `{key}` (hardened skills \
+pre-approve, register and activate nothing)"
+                    ));
+                }
             }
             if fm.get(skill::HARDENED).is_none() {
                 errors.push(format!(
@@ -359,10 +500,12 @@ amboss harden {} --out <dir>",
         }
     };
     errors.extend(check_manifest(&manifest, name.as_deref()));
+    let scripts = has(&manifest["capabilities"], "run", "scripts");
     errors.extend(
         skill::find_code(dir)?
             .into_iter()
-            .map(|c| format!("contains code: {c}")),
+            .filter(|c| !scripts || c.ends_with(skill::NATIVE))
+            .map(|c| format!("contains code without `run: scripts`: {c}")),
     );
 
     let on_disk = skill::digests(dir)?;
@@ -398,10 +541,11 @@ amboss harden {} --out <dir>",
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn base() -> Value {
         json!({
-            "version": "0.5.0",
+            "version": "0.6.0",
             "capabilities": {},
             "files": { "SKILL.md": "sha256:0000000000000000000000000000000000000000000000000000000000000000" },
             "hardened-by": { "tool": "manual" }
@@ -419,12 +563,15 @@ mod tests {
         assert!(check_manifest(&base(), None).is_empty());
         let full = errors_with(json!({
             "read": ["$REPO_ROOT/**", "$USER_HOME/.config/acme/config.toml"],
-            "write": ["$REPO_ROOT/docs/**", "$SKILL_STATE/**", "$TEMP_DIR/handoff-*.md"],
-            "git": ["commit", "push"],
-            "forge": ["issues:read"],
+            "write": ["$REPO_ROOT/docs/**", "$SKILL_STATE/**", "$TEMP_DIR/handoff-*.md", "$OUTPUT_DIR/**"],
+            "git": ["local", "push"],
             "run": ["project-code", "install"],
-            "network": ["docs.rs", "localhost:3000"],
-            "mcp": ["github/get_issue"]
+            "tools": ["pypi:ruff@0.8.4"],
+            "network": ["docs.rs", "localhost"],
+            "services": {
+                "forge": { "access": ["read"] },
+                "github": { "access": ["read"], "via": { "mcp": "github" }, "tools": ["get_issue"] }
+            }
         }));
         assert!(full.is_empty(), "{full:?}");
     }
@@ -441,23 +588,36 @@ mod tests {
             errors_with(json!({ "read": ["$REPO_ROOT/app/.Env.local"] }))[0]
                 .contains("never grantable")
         );
+        assert!(errors_with(json!({ "read": ["$REPO_ROOT/.claude/skills/**"] })).is_empty());
+        assert!(
+            errors_with(json!({ "write": ["$REPO_ROOT/.claude/skills/x/SKILL.md"] }))[0]
+                .contains("read-only")
+        );
     }
 
     #[test]
-    fn commands_must_use_capabilities() {
+    fn tools_must_use_capabilities() {
         assert_eq!(
-            errors_with(json!({ "commands": ["git push"] })),
-            ["commands: `git push` is covered by `git: push`; declare that instead"]
+            errors_with(json!({ "tools": ["pytest **"] })),
+            ["tools: `pytest **` is covered by `run: project-code`; declare that instead"]
         );
-        assert_eq!(
-            errors_with(json!({ "commands": ["git init"] })),
-            ["commands: `git init` is not covered by any capability"]
+        assert!(errors_with(json!({ "tools": ["twine upload **"] }))[0].contains("never allowed"));
+        assert!(errors_with(json!({ "tools": ["git status"] }))[0].starts_with("tools:"));
+        assert!(errors_with(json!({ "tools": ["ffmpeg **"] })).is_empty());
+    }
+
+    #[test]
+    fn services_need_profiles_and_their_hosts() {
+        let cli = errors_with(
+            json!({ "services": { "gc": { "access": ["read"], "via": { "cli": "gcloud" } } } }),
         );
-        assert!(errors_with(json!({ "commands": ["open *"] }))[0].contains("never allowed"));
-        let mut conv = base();
-        conv["context"] = json!("conversation");
-        conv["capabilities"] = json!({ "commands": ["open *"] });
-        assert!(check_manifest(&conv, None).is_empty());
+        assert!(cli[0].contains("no vendor profile"), "{cli:?}");
+        let http = errors_with(json!({ "services": { "convex": {
+            "access": ["read"],
+            "via": { "http": ["{d}.convex.cloud"] },
+            "credentials": [{ "name": "KEY", "host": "evil.example", "header": "Authorization" }]
+        } } }));
+        assert!(http[0].contains("not a host of the route"), "{http:?}");
     }
 
     #[test]
@@ -468,25 +628,64 @@ mod tests {
         assert!(forbidden("Library/Keychains/login.keychain-db", true));
         assert!(forbidden(".zshrc", true));
         assert!(!forbidden(".zshrc", false), "startup files only under home");
-        assert!(!forbidden("proj/.zshrc", true));
+        assert!(forbidden(".github/workflows/ci.yml", false));
+        assert!(forbidden(".claude/settings.json", false));
+        assert_eq!(
+            target(".claude/skills/x/SKILL.md", false),
+            Some(Target::ReadOnly)
+        );
+        assert_eq!(
+            target(".claude/skills/x", true),
+            Some(Target::Hidden),
+            "user's own"
+        );
+        assert_eq!(target(".github/prompts/.env", false), Some(Target::Hidden));
+        assert_eq!(target("CLAUDE.md", false), None);
+        assert_eq!(target(".agents/notes.md", false), None);
         assert!(!forbidden("src/main.rs", false));
-        assert!(forbidden_path("$REPO_ROOT/.git/hooks/pre-commit"));
+        assert_eq!(
+            target_path("$REPO_ROOT/.git/hooks/pre-commit"),
+            Some(Target::Hidden)
+        );
     }
 
     #[test]
     fn normalizes() {
         let n = normalize(&json!({
-            "mcp": [],
+            "services": {},
             "run": ["install"],
-            "commands": ["ls **"],
-            "git": ["push", "commit", "push"],
+            "tools": ["ls **", "npm:x@1.0.0"],
+            "git": ["push", "local", "push"],
             "read": ["$REPO_ROOT/**", "$REPO_ROOT/docs/**"],
             "write": ["$REPO_ROOT/**"]
         }));
         assert_eq!(
             serde_json::to_string(&n).unwrap(),
-            r#"{"read":["$REPO_ROOT/docs/**"],"write":["$REPO_ROOT/**"],"git":["commit","push"],"run":["project-code","install"]}"#
+            r#"{"read":["$REPO_ROOT/docs/**"],"write":["$REPO_ROOT/**"],"git":["local","push"],"run":["project-code","install"],"tools":["npm:x@1.0.0"]}"#
         );
+    }
+
+    #[test]
+    fn risk_classes() {
+        let class = |caps: Value| {
+            let mut m = base();
+            m["capabilities"] = caps;
+            risk_class(&m)
+        };
+        assert_eq!(class(json!({})), "read-only");
+        assert_eq!(class(json!({ "git": ["local"] })), "local-write");
+        assert_eq!(
+            class(json!({ "services": { "forge": { "access": ["read"] } } })),
+            "network"
+        );
+        assert_eq!(class(json!({ "tools": ["ffmpeg **"] })), "exec");
+        assert_eq!(
+            class(json!({ "services": { "forge": { "access": ["read", "write"] } } })),
+            "outward"
+        );
+        let mut session = base();
+        session["activation"] = json!("session");
+        assert_eq!(risk_class(&session), "exec");
     }
 
     #[test]
@@ -494,13 +693,15 @@ mod tests {
         for path in [
             "AGENTS.md",
             "pkg/CLAUDE.md",
+            ".agents/plan.md",
             ".husky/pre-commit",
             ".lintstagedrc.json",
             "package.json",
-            ".github/workflows/ci.yml",
+            "vite.config.ts",
         ] {
             assert!(highlight_in_review(path), "{path}");
         }
         assert!(!highlight_in_review("src/agents.rs"));
+        assert!(!highlight_in_review(".agents/skills/x/notes.txt"));
     }
 }

@@ -34,4 +34,4 @@ cargo clippy --workspace --all-targets
 cargo test --workspace
 ```
 
-After changing `contract/<version>/conformance/`, run `cargo test -p amboss-core --test contract_050`.
+After changing `contract/<version>/conformance/`, run `cargo test -p amboss-core --test contract_060`.

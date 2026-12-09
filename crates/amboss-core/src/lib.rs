@@ -11,7 +11,7 @@ pub mod policy;
 pub mod skill;
 
 /// Contract version this crate reads and writes (`hardened.version` in SKILL.md).
-pub const CONTRACT_VERSION: &str = "0.5.0";
+pub const CONTRACT_VERSION: &str = "0.6.0";
 
 /// JSON Schema of the manifest (the `hardened` frontmatter), from `contract/<version>/`.
-pub const SCHEMA: &str = include_str!("../../../contract/0.5.0/hardened-skill.schema.json");
+pub const SCHEMA: &str = include_str!("../../../contract/0.6.0/hardened-skill.schema.json");

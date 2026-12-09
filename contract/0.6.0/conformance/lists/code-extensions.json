@@ -1,0 +1,31 @@
+{
+  "description": "A skill containing a file with one of these extensions (case-insensitive) contains code (README.md#skill-layout); without `run: scripts` it is refused. Also code: files under scripts/, files starting with a shebang, native or WASM binaries, files with an executable bit.",
+  "extensions": [
+    "sh",
+    "bash",
+    "zsh",
+    "fish",
+    "ps1",
+    "psm1",
+    "cmd",
+    "bat",
+    "py",
+    "rb",
+    "pl",
+    "php",
+    "js",
+    "mjs",
+    "cjs",
+    "ts",
+    "mts",
+    "cts",
+    "lua",
+    "exe",
+    "dll",
+    "so",
+    "dylib",
+    "wasm",
+    "jar",
+    "class"
+  ]
+}

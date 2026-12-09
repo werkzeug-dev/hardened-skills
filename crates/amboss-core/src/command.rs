@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Shell commands as the contract sees them (README "Command patterns"): shell lines split into
+//! Shell commands as the contract sees them (README "Tools"): shell lines split into
 //! argv, wrappers unwrapped to the command they run, patterns matched against argv, and the
 //! capability a command needs, from the conformance suite's command list.
 
@@ -9,19 +9,19 @@ use std::sync::LazyLock;
 use serde_json::Value;
 
 const COMMAND_LIST: &str =
-    include_str!("../../../contract/0.5.0/conformance/lists/command-capabilities.json");
+    include_str!("../../../contract/0.6.0/conformance/lists/command-capabilities.json");
 
 /// How the contract sees one command (an argv, after unwrapping).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Class {
-    /// Named by the vocabulary: needs these capabilities as `(field, value)`. `("forge", "read")`
-    /// means any `forge` value.
+    /// Named by the vocabulary: needs these capabilities as `(field, value)`. `forge` values are
+    /// `services.forge.access`.
     Needs(Vec<(String, String)>),
     /// No capability grants it (publishing, privilege changes, escapes, `git config`).
     Never,
     /// A program the vocabulary names, with a subcommand no capability covers.
     Uncovered,
-    /// Anything else: allowed by a `commands` pattern or `run: project-code`.
+    /// Anything else: allowed by a `tools` pattern or `run: project-code`.
     Plain,
 }
 
@@ -30,8 +30,6 @@ struct Entry {
     argv: Vec<String>,
     needs: Vec<(String, String)>,
     never: bool,
-    /// Only applies in this context (`isolated`).
-    context: Option<String>,
 }
 
 static ENTRIES: LazyLock<Vec<Entry>> = LazyLock::new(|| {
@@ -57,20 +55,17 @@ static ENTRIES: LazyLock<Vec<Entry>> = LazyLock::new(|| {
                     .filter_map(|n| n.split_once(':'))
                     .map(|(f, v)| (f.to_string(), v.to_string()))
                     .collect(),
-                context: e["context"].as_str().map(str::to_owned),
             }
         })
         .collect()
 });
 
-/// The capability `argv` needs in a skill with the given `context` (`isolated`|`conversation`).
+/// The capability `argv` needs.
 #[must_use]
-pub fn classify(argv: &[String], context: &str) -> Class {
+pub fn classify(argv: &[String]) -> Class {
     let argv = canonical(argv);
-    let applies = |e: &&Entry| e.context.as_deref().is_none_or(|c| c == context);
     let best = ENTRIES
         .iter()
-        .filter(applies)
         .filter(|e| {
             e.argv.len() <= argv.len() && e.argv.iter().zip(&argv).all(|(p, a)| p == "*" || p == a)
         })
@@ -78,13 +73,7 @@ pub fn classify(argv: &[String], context: &str) -> Class {
     match best {
         Some(e) if e.never => Class::Never,
         Some(e) => Class::Needs(e.needs.clone()),
-        None if ENTRIES
-            .iter()
-            .filter(applies)
-            .any(|e| e.argv.first() == argv.first()) =>
-        {
-            Class::Uncovered
-        }
+        None if ENTRIES.iter().any(|e| e.argv.first() == argv.first()) => Class::Uncovered,
         None => Class::Plain,
     }
 }
@@ -485,19 +474,20 @@ mod tests {
 
     #[test]
     fn classifies() {
-        let c = |s: &str| classify(&argv(s), "isolated");
+        let c = |s: &str| classify(&argv(s));
         let needs = |f: &str, v: &str| Class::Needs(vec![(f.into(), v.into())]);
         assert_eq!(c("git -C /x --no-pager status"), needs("git", "read"));
-        assert_eq!(c("git commit --amend -m x"), needs("git", "rewrite"));
+        assert_eq!(c("git commit --amend -m x"), needs("git", "local"));
+        assert_eq!(c("git rebase --exec make main"), Class::Never);
         assert_eq!(c("/usr/bin/git push"), needs("git", "push"));
         assert_eq!(c("git -c core.hooksPath=x status"), Class::Never);
         assert_eq!(c("git init"), Class::Uncovered);
-        assert_eq!(c("gh issue comment 3"), needs("forge", "issues:write"));
+        assert_eq!(c("gh issue comment 3"), needs("forge", "write"));
+        assert_eq!(c("gh pr merge 3"), Class::Never);
         assert_eq!(c("gh repo view"), needs("forge", "read"));
         assert_eq!(c("npm publish"), Class::Never);
         assert_eq!(c("npm test"), needs("run", "project-code"));
         assert_eq!(c("open x"), Class::Never);
-        assert_eq!(classify(&argv("open x"), "conversation"), Class::Plain);
         assert_eq!(c("mktemp -d"), Class::Plain);
     }
 }

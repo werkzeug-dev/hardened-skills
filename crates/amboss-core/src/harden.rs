@@ -45,7 +45,8 @@ pub fn harden(src: &Path, out: &Path, opts: &Options) -> Result<Report> {
     let code = skill::find_code(src)?;
     if !code.is_empty() {
         bail!(
-            "scripts are not supported by contract {} yet:\n  {}",
+            "amboss cannot harden skills with scripts yet (contract {} allows them with `run: \
+scripts`, which amboss does not run):\n  {}",
             crate::CONTRACT_VERSION,
             code.join("\n  ")
         );
@@ -55,7 +56,7 @@ pub fn harden(src: &Path, out: &Path, opts: &Options) -> Result<Report> {
     if original.get(skill::HARDENED).is_some() {
         bail!("skill is already hardened");
     }
-    let out_skill_md = without_allowed_tools(&original, &skill_md)?;
+    let out_skill_md = only_allowed_keys(&original, &skill_md, &mut report.warnings)?;
     let files = skill::bundled_files(src)?;
     let mut digests = skill::digests(src)?;
     digests.insert(
@@ -123,13 +124,7 @@ pub fn harden(src: &Path, out: &Path, opts: &Options) -> Result<Report> {
         );
     }
 
-    write_out(
-        src,
-        out,
-        &files,
-        &out_skill_md,
-        &yaml_serde::to_string(&manifest)?,
-    )?;
+    write_out(src, out, &files, &out_skill_md, &to_yaml(&manifest))?;
     let errors = policy::check_dir(out)?;
     if !errors.is_empty() {
         bail!(
@@ -204,16 +199,79 @@ pub fn pin(dir: &Path) -> Result<Vec<String>> {
     Ok(changes)
 }
 
-/// SKILL.md stays byte-identical unless `allowed-tools` has to go (hardened skills pre-approve nothing).
-fn without_allowed_tools(frontmatter: &Value, skill_md: &str) -> Result<String> {
-    match frontmatter.as_object() {
-        Some(fm) if fm.contains_key("allowed-tools") => {
-            let mut fm = fm.clone();
-            fm.remove("allowed-tools");
-            skill::render(&Value::Object(fm), skill::split(skill_md)?.1)
-        }
-        _ => Ok(skill_md.to_string()),
+/// SKILL.md stays byte-identical unless frontmatter keys other than the contract's have to go
+/// (`allowed-tools`, `hooks`, …: hardened skills pre-approve, register and activate nothing).
+fn only_allowed_keys(
+    frontmatter: &Value,
+    skill_md: &str,
+    warnings: &mut Vec<String>,
+) -> Result<String> {
+    let mut fm = frontmatter.as_object().cloned().unwrap_or_default();
+    let extra: Vec<String> = fm
+        .keys()
+        .filter(|k| !policy::FRONTMATTER_KEYS.contains(&k.as_str()))
+        .cloned()
+        .collect();
+    if extra.is_empty() {
+        return Ok(skill_md.to_string());
     }
+    for key in extra {
+        fm.remove(&key);
+        if key != "allowed-tools" {
+            warnings.push(format!("dropped frontmatter key `{key}`"));
+        }
+    }
+    skill::render(&Value::Object(fm), skill::split(skill_md)?.1)
+}
+
+/// The manifest as YAML in which every string is quoted (README "Parsing"): lists and small
+/// mappings inline, the rest in block style.
+#[must_use]
+pub fn to_yaml(manifest: &Value) -> String {
+    fn key(k: &str) -> String {
+        let plain = k.starts_with(|c: char| c.is_ascii_alphanumeric() || "._$".contains(c))
+            && k.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-_./$@".contains(c));
+        if plain {
+            k.to_string()
+        } else {
+            json!(k).to_string()
+        }
+    }
+    fn inline(v: &Value) -> String {
+        match v {
+            Value::Array(items) => format!(
+                "[{}]",
+                items.iter().map(inline).collect::<Vec<_>>().join(", ")
+            ),
+            Value::Object(m) if m.is_empty() => "{}".into(),
+            Value::Object(m) => format!(
+                "{{ {} }}",
+                m.iter()
+                    .map(|(k, v)| format!("{}: {}", key(k), inline(v)))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            scalar => scalar.to_string(),
+        }
+    }
+    fn block(v: &Value, indent: usize, out: &mut String) {
+        for (k, v) in v.as_object().into_iter().flatten() {
+            let nested = v.as_object().is_some_and(|m| {
+                !m.is_empty()
+                    && ((indent == 0 && k != "hardened-by") || m.values().any(Value::is_object))
+            });
+            if nested {
+                let _ = writeln!(out, "{:indent$}{}:", "", key(k));
+                block(v, indent + 2, out);
+            } else {
+                let _ = writeln!(out, "{:indent$}{}: {}", "", key(k), inline(v));
+            }
+        }
+    }
+    let mut out = String::new();
+    block(manifest, 0, &mut out);
+    out
 }
 
 /// The manifest (the value of `hardened` in SKILL.md's frontmatter).
@@ -235,7 +293,7 @@ fn assemble(
     }
     m.insert(
         "capabilities".into(),
-        policy::normalize(&proposal.capabilities),
+        policy::normalize(&to_contract(&proposal.capabilities)),
     );
     if !proposal.skills.is_empty() {
         m.insert("skills".into(), json!(proposal.skills));
@@ -292,7 +350,7 @@ fn from_allowed_tools(value: Option<&Value>, warnings: &mut Vec<String>) -> Valu
     };
     let mut caps = json!({
         "read": [], "write": [], "git": [], "forge": [], "run": [],
-        "commands": [], "network": [], "web": [], "mcp": []
+        "tools": [], "network": [], "provider": [], "mcp": []
     });
     let mut add = |field: &str, value: String| {
         caps[field]
@@ -316,15 +374,13 @@ fn from_allowed_tools(value: Option<&Value>, warnings: &mut Vec<String>) -> Valu
                     .or_else(|| cmd.strip_suffix(" *"))
                     .map_or_else(|| cmd.to_string(), |p| format!("{p} **"));
                 let argv: Vec<String> = pattern.split_whitespace().map(str::to_owned).collect();
-                match command::classify(&argv, "isolated") {
+                match command::classify(&argv) {
                     command::Class::Needs(c) => {
                         for (field, value) in c {
-                            if (field.as_str(), value.as_str()) != ("forge", "read") {
-                                add(&field, value);
-                            }
+                            add(&field, value);
                         }
                     }
-                    command::Class::Plain if valid_pattern(&argv) => add("commands", argv.join(" ")),
+                    command::Class::Plain if valid_pattern(&argv) => add("tools", argv.join(" ")),
                     command::Class::Plain => warnings.push(format!(
                         "dropped `Bash({cmd})`: not a command pattern (`*` is one argument, a final `**` the rest)"
                     )),
@@ -347,7 +403,7 @@ fn from_allowed_tools(value: Option<&Value>, warnings: &mut Vec<String>) -> Valu
             ("WebFetch", Some(arg)) if arg.starts_with("domain:") => {
                 add("network", arg["domain:".len()..].into());
             }
-            ("WebSearch", _) => add("web", "search".into()),
+            ("WebSearch", _) => add("provider", "search".into()),
             ("WebFetch", _) => warnings.push(format!(
                 "dropped unrestricted {tool}; declare the hosts it needs"
             )),
@@ -362,7 +418,53 @@ fn from_allowed_tools(value: Option<&Value>, warnings: &mut Vec<String>) -> Valu
             )),
         }
     }
-    policy::normalize(&caps)
+    caps.as_object_mut()
+        .expect("caps is a mapping")
+        .retain(|_, v| v.as_array().is_some_and(|v| !v.is_empty()));
+    caps
+}
+
+/// Capabilities in the agent's flat shape (`forge` and `mcp` as lists, like 0.5.0) → the contract's:
+/// `services.forge`, and one `via: mcp` service per server. MCP services get read and write
+/// access: unclassified tools are outward anyway, and the author narrows them.
+fn to_contract(flat: &Value) -> Value {
+    let mut caps = flat.clone();
+    let Some(map) = caps.as_object_mut() else {
+        return caps;
+    };
+    let forge = policy::strings(&map.remove("forge").unwrap_or_default());
+    let mcp = policy::strings(&map.remove("mcp").unwrap_or_default());
+    let mut services = Map::new();
+    if !forge.is_empty() {
+        let access = if forge.iter().any(|v| v == "write") {
+            json!(["read", "write"])
+        } else {
+            json!(["read"])
+        };
+        services.insert("forge".into(), json!({ "access": access }));
+    }
+    for entry in mcp {
+        let Some((server, tool)) = entry.split_once('/') else {
+            continue;
+        };
+        let id: String = server
+            .to_ascii_lowercase()
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .collect::<Vec<_>>()
+            .join("-");
+        let service = services.entry(id).or_insert_with(
+            || json!({ "access": ["read", "write"], "via": { "mcp": server }, "tools": [] }),
+        );
+        service["tools"]
+            .as_array_mut()
+            .expect("tools")
+            .push(tool.into());
+    }
+    if !services.is_empty() {
+        map.insert("services".into(), Value::Object(services));
+    }
+    caps
 }
 
 /// Words are literal or `*`; only the last may be `**`.
@@ -431,17 +533,22 @@ mod tests {
         let tools = json!(
             "Read Edit(./docs/**) Edit(~/.cache/x) Bash Bash(git status) Bash(git commit:*) Bash(git config:*) Bash(npm run:*) Bash(jq *) WebFetch(domain:docs.rs) WebSearch mcp__github__get_issue mcp__slack Task"
         );
-        let p = from_allowed_tools(Some(&tools), &mut warnings);
+        let p = policy::normalize(&to_contract(&from_allowed_tools(
+            Some(&tools),
+            &mut warnings,
+        )));
         assert_eq!(
             p,
             json!({
                 "read": ["$WORK_DIR/**"],
                 "write": ["$WORK_DIR/docs/**"],
-                "git": ["read", "commit"],
+                "git": ["read", "local"],
                 "run": ["project-code"],
                 "network": ["docs.rs"],
-                "web": ["search"],
-                "mcp": ["github/get_issue"]
+                "provider": ["search"],
+                "services": {
+                    "github": { "access": ["read", "write"], "via": { "mcp": "github" }, "tools": ["get_issue"] }
+                }
             })
         );
         assert_eq!(warnings.len(), 5, "{warnings:?}");
@@ -454,7 +561,7 @@ mod tests {
         fs::create_dir_all(src.join("refs")).unwrap();
         fs::write(
             src.join("SKILL.md"),
-            "---\nname: demo\ndescription: Demo skill.\nallowed-tools: Read Bash\n---\n# Demo\n",
+            "---\nname: demo\ndescription: Demo skill.\nallowed-tools: Read Bash\nargument-hint: x\n---\n# Demo\n",
         )
         .unwrap();
         fs::write(src.join("refs/a.md"), "ref").unwrap();
@@ -462,12 +569,15 @@ mod tests {
         let report = harden(&src, &out, &Options::default()).unwrap();
         assert_eq!(
             report.warnings,
-            ["dropped unrestricted Bash from allowed-tools"]
+            [
+                "dropped frontmatter key `argument-hint`",
+                "dropped unrestricted Bash from allowed-tools"
+            ]
         );
         assert!(policy::check_dir(&out).unwrap().is_empty());
 
         let fm = skill::frontmatter(&fs::read_to_string(out.join("SKILL.md")).unwrap()).unwrap();
-        assert!(fm.get("allowed-tools").is_none());
+        assert!(fm.get("allowed-tools").is_none() && fm.get("argument-hint").is_none());
         let manifest = skill::manifest(&out).unwrap();
         assert_eq!(
             manifest["capabilities"],
@@ -519,7 +629,7 @@ mod tests {
             .unwrap()
             .replace(
                 "capabilities: {}",
-                "capabilities: { read: [$REPO_ROOT/docs/**] }",
+                "capabilities: { read: [\"$REPO_ROOT/docs/**\"] }",
             )
             .replace("hardened:\n", "hardened:\n  # reviewed\n")
             .replace("description: d", "description: e");
@@ -530,7 +640,7 @@ mod tests {
         assert!(policy::check_dir(&out).unwrap().is_empty());
         let text = fs::read_to_string(&manifest).unwrap();
         assert!(text.contains("hardened:\n  # reviewed\n"));
-        assert!(text.contains("capabilities: { read: [$REPO_ROOT/docs/**] }"));
+        assert!(text.contains("capabilities: { read: [\"$REPO_ROOT/docs/**\"] }"));
         assert!(pin(&out).unwrap().is_empty());
     }
 
@@ -546,6 +656,25 @@ mod tests {
         .unwrap();
         fs::write(src.join("scripts/run.sh"), "echo").unwrap();
         let err = harden(&src, &tmp.path().join("out"), &Options::default()).unwrap_err();
-        assert!(err.to_string().contains("scripts are not supported"));
+        assert!(
+            err.to_string()
+                .contains("cannot harden skills with scripts")
+        );
+    }
+
+    #[test]
+    fn writes_quoted_yaml() {
+        let m = json!({
+            "version": "0.6.0",
+            "capabilities": { "read": ["$REPO_ROOT/**"], "services": { "forge": { "access": ["read"] } } },
+            "files": { "SKILL.md": "sha256:x", "a b.md": "sha256:y" },
+            "hardened-by": { "tool": "amboss@1" }
+        });
+        let yaml = to_yaml(&m);
+        assert_eq!(
+            yaml,
+            "version: \"0.6.0\"\ncapabilities:\n  read: [\"$REPO_ROOT/**\"]\n  services:\n    forge: { access: [\"read\"] }\nfiles:\n  SKILL.md: \"sha256:x\"\n  \"a b.md\": \"sha256:y\"\nhardened-by: { tool: \"amboss@1\" }\n"
+        );
+        assert_eq!(skill::parse_manifest(&yaml).unwrap(), m);
     }
 }

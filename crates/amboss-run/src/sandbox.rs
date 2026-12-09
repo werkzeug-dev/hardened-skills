@@ -125,6 +125,18 @@ pub fn profile(spec: &Spec) -> String {
         }
     }
     p.push_str(")\n");
+    // Read-only targets inside hidden ones (`.claude/skills` in `.claude`) stay readable in the
+    // clone; the review drops changes to them.
+    p.push_str("(allow file-read*");
+    for entry in policy::read_only_entries() {
+        let _ = write!(
+            p,
+            " (regex #\"^{}/(.*/)?{}(/|$)\")",
+            re(&spec.workspace),
+            entry_re(entry)
+        );
+    }
+    p.push_str(")\n");
 
     // The agent's own folders, which may be forbidden targets for the skill (agent state,
     // the keychain for its login).

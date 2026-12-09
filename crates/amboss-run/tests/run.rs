@@ -62,7 +62,7 @@ fn a_run_stays_in_its_copy_and_comes_back_as_a_patch() {
     std::fs::create_dir_all(&skill).unwrap();
     let skill_md = amboss_core::skill::with_manifest(
         "---\nname: probe\ndescription: Probes the sandbox.\n---\nProbe.\n",
-        "version: \"0.5.0\"\ncapabilities:\n  write: [$REPO_ROOT/src/**]\n  run: [project-code]\nfiles: {}\nhardened-by: { tool: test }\n",
+        "version: \"0.6.0\"\ncapabilities:\n  write: [\"$REPO_ROOT/src/**\"]\n  run: [\"project-code\"]\nfiles: {}\nhardened-by: { tool: \"test\" }\n",
     )
     .unwrap();
     std::fs::write(skill.join("SKILL.md"), skill_md).unwrap();
@@ -162,7 +162,7 @@ fn a_conversation_skill_gets_a_session_gate_after_consent() {
     std::fs::create_dir_all(&skill).unwrap();
     let skill_md = amboss_core::skill::with_manifest(
         "---\nname: talk\ndescription: Talks it through.\n---\nTalk.\n",
-        "version: \"0.5.0\"\ncontext: conversation\ncapabilities:\n  read: [$REPO_ROOT/**]\nfiles: {}\nhardened-by: { tool: test }\n",
+        "version: \"0.6.0\"\ncontext: \"conversation\"\ncapabilities:\n  read: [\"$REPO_ROOT/**\"]\nfiles: {}\nhardened-by: { tool: \"test\" }\n",
     )
     .unwrap();
     std::fs::write(skill.join("SKILL.md"), skill_md).unwrap();

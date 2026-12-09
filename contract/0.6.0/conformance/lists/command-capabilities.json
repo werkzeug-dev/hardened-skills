@@ -1,0 +1,1174 @@
+{
+  "description": "Commands the vocabulary names, and the capability they need (README.md#tools). A command matching an entry MUST be granted by that capability, never by a `tools` pattern. `argv` entries are prefixes; `*` matches one argument; the longest matching entry wins. `forge:read` and `forge:write` are `services.forge.access` values. `never` means no capability grants it in 0.6.0. Unlisted subcommands of listed programs are refused. CLIs that use the user's credentials are `never` here: they are `services` routes.",
+  "entries": [
+    {
+      "argv": [
+        "git",
+        "status"
+      ],
+      "needs": [
+        "git:read"
+      ]
+    },
+    {
+      "argv": [
+        "git",
+        "log"
+      ],
+      "needs": [
+        "git:read"
+      ]
+    },
+    {
+      "argv": [
+        "git",
+        "diff"
+      ],
+      "needs": [
+        "git:read"
+      ]
+    },
+    {
+      "argv": [
+        "git",
+        "show"
+      ],
+      "needs": [
+        "git:read"
+      ]
+    },
+    {
+      "argv": [
+        "git",
+        "blame"
+      ],
+      "needs": [
+        "git:read"
+      ]
+    },
+    {
+      "argv": [
+        "git",
+        "rev-parse"
+      ],
+      "needs": [
+        "git:read"
+      ]
+    },
+    {
+      "argv": [
+        "git",
+        "ls-files"
+      ],
+      "needs": [
+        "git:read"
+      ]
+    },
+    {
+      "argv": [
+        "git",
+        "fetch"
+      ],
+      "needs": [
+        "git:read"
+      ]
+    },
+    {
+      "argv": [
+        "git",
+        "branch",
+        "--show-current"
+      ],
+      "needs": [
+        "git:read"
+      ]
+    },
+    {
+      "argv": [
+        "git",
+        "switch"
+      ],
+      "needs": [
+        "git:local"
+      ]
+    },
+    {
+      "argv": [
+        "git",
+        "checkout"
+      ],
+      "needs": [
+        "git:local"
+      ]
+    },
+    {
+      "argv": [
+        "git",
+        "merge"
+      ],
+      "needs": [
+        "git:local"
+      ]
+    },
+    {
+      "argv": [
+        "git",
+        "branch"
+      ],
+      "needs": [
+        "git:local"
+      ]
+    },
+    {
+      "argv": [
+        "git",
+        "add"
+      ],
+      "needs": [
+        "git:local"
+      ]
+    },
+    {
+      "argv": [
+        "git",
+        "commit"
+      ],
+      "needs": [
+        "git:local"
+      ]
+    },
+    {
+      "argv": [
+        "git",
+        "stash"
+      ],
+      "needs": [
+        "git:local"
+      ]
+    },
+    {
+      "argv": [
+        "git",
+        "commit",
+        "--amend"
+      ],
+      "needs": [
+        "git:local"
+      ]
+    },
+    {
+      "argv": [
+        "git",
+        "reset"
+      ],
+      "needs": [
+        "git:local"
+      ]
+    },
+    {
+      "argv": [
+        "git",
+        "rebase"
+      ],
+      "needs": [
+        "git:local"
+      ]
+    },
+    {
+      "argv": [
+        "git",
+        "cherry-pick"
+      ],
+      "needs": [
+        "git:local"
+      ]
+    },
+    {
+      "argv": [
+        "git",
+        "worktree"
+      ],
+      "needs": [
+        "git:local"
+      ]
+    },
+    {
+      "argv": [
+        "git",
+        "push"
+      ],
+      "needs": [
+        "git:push"
+      ]
+    },
+    {
+      "argv": [
+        "git",
+        "config"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "git",
+        "remote",
+        "add"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "git",
+        "-c"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "gh",
+        "issue",
+        "view"
+      ],
+      "needs": [
+        "forge:read"
+      ]
+    },
+    {
+      "argv": [
+        "gh",
+        "issue",
+        "list"
+      ],
+      "needs": [
+        "forge:read"
+      ]
+    },
+    {
+      "argv": [
+        "gh",
+        "issue",
+        "status"
+      ],
+      "needs": [
+        "forge:read"
+      ]
+    },
+    {
+      "argv": [
+        "gh",
+        "issue"
+      ],
+      "needs": [
+        "forge:write"
+      ]
+    },
+    {
+      "argv": [
+        "gh",
+        "label",
+        "list"
+      ],
+      "needs": [
+        "forge:read"
+      ]
+    },
+    {
+      "argv": [
+        "gh",
+        "label"
+      ],
+      "needs": [
+        "forge:write"
+      ]
+    },
+    {
+      "argv": [
+        "gh",
+        "pr",
+        "view"
+      ],
+      "needs": [
+        "forge:read"
+      ]
+    },
+    {
+      "argv": [
+        "gh",
+        "pr",
+        "list"
+      ],
+      "needs": [
+        "forge:read"
+      ]
+    },
+    {
+      "argv": [
+        "gh",
+        "pr",
+        "diff"
+      ],
+      "needs": [
+        "forge:read"
+      ]
+    },
+    {
+      "argv": [
+        "gh",
+        "pr",
+        "checks"
+      ],
+      "needs": [
+        "forge:read"
+      ]
+    },
+    {
+      "argv": [
+        "gh",
+        "pr",
+        "checkout"
+      ],
+      "needs": [
+        "forge:read",
+        "git:local"
+      ]
+    },
+    {
+      "argv": [
+        "gh",
+        "pr"
+      ],
+      "needs": [
+        "forge:write"
+      ]
+    },
+    {
+      "argv": [
+        "gh",
+        "repo",
+        "view"
+      ],
+      "needs": [
+        "forge:read"
+      ]
+    },
+    {
+      "argv": [
+        "gh",
+        "run",
+        "list"
+      ],
+      "needs": [
+        "forge:read"
+      ]
+    },
+    {
+      "argv": [
+        "gh",
+        "run",
+        "view"
+      ],
+      "needs": [
+        "forge:read"
+      ]
+    },
+    {
+      "argv": [
+        "gh",
+        "release",
+        "list"
+      ],
+      "needs": [
+        "forge:read"
+      ]
+    },
+    {
+      "argv": [
+        "gh",
+        "release",
+        "view"
+      ],
+      "needs": [
+        "forge:read"
+      ]
+    },
+    {
+      "argv": [
+        "gh",
+        "api"
+      ],
+      "needs": [
+        "forge:write"
+      ]
+    },
+    {
+      "argv": [
+        "glab",
+        "issue",
+        "view"
+      ],
+      "needs": [
+        "forge:read"
+      ]
+    },
+    {
+      "argv": [
+        "glab",
+        "mr",
+        "view"
+      ],
+      "needs": [
+        "forge:read"
+      ]
+    },
+    {
+      "argv": [
+        "glab",
+        "mr"
+      ],
+      "needs": [
+        "forge:write"
+      ]
+    },
+    {
+      "argv": [
+        "npm",
+        "install"
+      ],
+      "needs": [
+        "run:install"
+      ]
+    },
+    {
+      "argv": [
+        "npm",
+        "ci"
+      ],
+      "needs": [
+        "run:install"
+      ]
+    },
+    {
+      "argv": [
+        "pnpm",
+        "add"
+      ],
+      "needs": [
+        "run:install"
+      ]
+    },
+    {
+      "argv": [
+        "yarn",
+        "add"
+      ],
+      "needs": [
+        "run:install"
+      ]
+    },
+    {
+      "argv": [
+        "bun",
+        "add"
+      ],
+      "needs": [
+        "run:install"
+      ]
+    },
+    {
+      "argv": [
+        "cargo",
+        "add"
+      ],
+      "needs": [
+        "run:install"
+      ]
+    },
+    {
+      "argv": [
+        "cargo",
+        "update"
+      ],
+      "needs": [
+        "run:install"
+      ]
+    },
+    {
+      "argv": [
+        "pip",
+        "install"
+      ],
+      "needs": [
+        "run:install"
+      ]
+    },
+    {
+      "argv": [
+        "uv",
+        "add"
+      ],
+      "needs": [
+        "run:install"
+      ]
+    },
+    {
+      "argv": [
+        "uv",
+        "sync"
+      ],
+      "needs": [
+        "run:install"
+      ]
+    },
+    {
+      "argv": [
+        "go",
+        "get"
+      ],
+      "needs": [
+        "run:install"
+      ]
+    },
+    {
+      "argv": [
+        "npm",
+        "publish"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "pnpm",
+        "publish"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "yarn",
+        "npm",
+        "publish"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "cargo",
+        "publish"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "twine",
+        "upload"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "uv",
+        "publish"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "gem",
+        "push"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "docker",
+        "push"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "npm"
+      ],
+      "needs": [
+        "run:project-code"
+      ]
+    },
+    {
+      "argv": [
+        "npx"
+      ],
+      "needs": [
+        "run:project-code"
+      ]
+    },
+    {
+      "argv": [
+        "pnpm"
+      ],
+      "needs": [
+        "run:project-code"
+      ]
+    },
+    {
+      "argv": [
+        "yarn"
+      ],
+      "needs": [
+        "run:project-code"
+      ]
+    },
+    {
+      "argv": [
+        "bun"
+      ],
+      "needs": [
+        "run:project-code"
+      ]
+    },
+    {
+      "argv": [
+        "cargo"
+      ],
+      "needs": [
+        "run:project-code"
+      ]
+    },
+    {
+      "argv": [
+        "make"
+      ],
+      "needs": [
+        "run:project-code"
+      ]
+    },
+    {
+      "argv": [
+        "just"
+      ],
+      "needs": [
+        "run:project-code"
+      ]
+    },
+    {
+      "argv": [
+        "uv",
+        "run"
+      ],
+      "needs": [
+        "run:project-code"
+      ]
+    },
+    {
+      "argv": [
+        "pytest"
+      ],
+      "needs": [
+        "run:project-code"
+      ]
+    },
+    {
+      "argv": [
+        "go",
+        "test"
+      ],
+      "needs": [
+        "run:project-code"
+      ]
+    },
+    {
+      "argv": [
+        "claude"
+      ],
+      "needs": [
+        "run:agents"
+      ]
+    },
+    {
+      "argv": [
+        "codex"
+      ],
+      "needs": [
+        "run:agents"
+      ]
+    },
+    {
+      "argv": [
+        "gemini"
+      ],
+      "needs": [
+        "run:agents"
+      ]
+    },
+    {
+      "argv": [
+        "cursor-agent"
+      ],
+      "needs": [
+        "run:agents"
+      ]
+    },
+    {
+      "argv": [
+        "open"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "xdg-open"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "osascript"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "launchctl"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "systemctl"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "sudo"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "git",
+        "bisect",
+        "run"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "git",
+        "bisect"
+      ],
+      "needs": [
+        "git:local"
+      ]
+    },
+    {
+      "argv": [
+        "git",
+        "tag"
+      ],
+      "needs": [
+        "git:local"
+      ]
+    },
+    {
+      "argv": [
+        "git",
+        "rebase",
+        "--exec"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "git",
+        "rebase",
+        "-x"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "git",
+        "remote",
+        "set-url"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "gh",
+        "pr",
+        "merge"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "gh",
+        "pr",
+        "review",
+        "*",
+        "--approve"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "gh",
+        "auth"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "gh",
+        "release",
+        "create"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "gh",
+        "secret"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "gh",
+        "extension"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "tea",
+        "issues"
+      ],
+      "needs": [
+        "forge:read"
+      ]
+    },
+    {
+      "argv": [
+        "glab",
+        "issue"
+      ],
+      "needs": [
+        "forge:write"
+      ]
+    },
+    {
+      "argv": [
+        "opencode"
+      ],
+      "needs": [
+        "run:agents"
+      ]
+    },
+    {
+      "argv": [
+        "doas"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "su"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "docker"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "podman"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "nerdctl"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "npm",
+        "login"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "npm",
+        "token"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "dd"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "diskutil"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "kextload"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "insmod"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "modprobe"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "crontab"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "ssh"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "scp"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "aws"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "az"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "gcloud"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "gsutil"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "bq"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "kubectl"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "helm"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "sf"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "vercel"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "netlify"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "flyctl"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "heroku"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "doctl"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "wrangler"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "firebase"
+      ],
+      "needs": [
+        "never"
+      ]
+    },
+    {
+      "argv": [
+        "supabase"
+      ],
+      "needs": [
+        "never"
+      ]
+    }
+  ]
+}

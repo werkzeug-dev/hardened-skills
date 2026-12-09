@@ -28,8 +28,9 @@
         "git",
         "forge",
         "run",
-        "commands",
+        "tools",
         "network",
+        "provider",
         "mcp"
       ],
       "properties": {
@@ -51,10 +52,7 @@
             "type": "string",
             "enum": [
               "read",
-              "branch",
-              "commit",
-              "rewrite",
-              "worktree",
+              "local",
               "push"
             ]
           }
@@ -64,10 +62,8 @@
           "items": {
             "type": "string",
             "enum": [
-              "issues:read",
-              "issues:write",
-              "pulls:read",
-              "pulls:write"
+              "read",
+              "write"
             ]
           }
         },
@@ -82,7 +78,7 @@
             ]
           }
         },
-        "commands": {
+        "tools": {
           "type": "array",
           "items": {
             "type": "string"
@@ -92,6 +88,15 @@
           "type": "array",
           "items": {
             "type": "string"
+          }
+        },
+        "provider": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "search"
+            ]
           }
         },
         "mcp": {

@@ -1,20 +1,25 @@
 ---
 name: to-spec
 description: "Turn the current conversation into a spec and publish it to the project issue tracker: no interview, just synthesis of what you've already discussed."
-disable-model-invocation: true
 hardened:
-  version: "0.5.0"
-  context: conversation
-  source: { repo: https://github.com/mattpocock/skills, path: skills/engineering/to-spec, commit: 49dd158d1076134a641b33efb035946536778336, version: "1.3.1", license: MIT }
+  version: "0.6.0"
+  context: "conversation"
+  source:
+    repo: "https://github.com/mattpocock/skills"
+    path: "skills/engineering/to-spec"
+    commit: "49dd158d1076134a641b33efb035946536778336"
+    version: "1.3.1"
+    license: "MIT"
   capabilities:
-    read: [$REPO_ROOT/**]
-    git: [read]
-    forge: ["issues:read", "issues:write"]
+    read: ["$REPO_ROOT/**"]
+    git: ["read"]
+    services:
+      forge: { access: ["read", "write"] }
   files:
-    SKILL.md: "sha256:43ad9cf318e5e7d3d1fa360253a37021796dc87a0c2e595ad262661a10f85088"
+    SKILL.md: "sha256:13c5b992d278aa49f366e6baa8acf76e99e130e7a80ca9b813ff20ff9528e617"
     LICENSE: "sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"
     agents/openai.yaml: "sha256:1c5b4d1e3d8e52287ef19cc2742fdbbfae1914ac75d33af3e4c8174f08cc55bb"
-  hardened-by: { tool: amboss@0.1.0, by: claude }
+  hardened-by: { tool: "amboss@0.1.0", by: "claude" }
 ---
 
 This skill takes the current conversation context and codebase understanding and produces a spec. Do NOT interview the user; just synthesize what you already know.
