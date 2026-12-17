@@ -21,6 +21,20 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
+    /// Verify hardened directories and report permissions without running any skill.
+    Inspect {
+        #[arg(required = true)]
+        paths: Vec<PathBuf>,
+        /// Emit a JSON array, including failures.
+        #[arg(long)]
+        json: bool,
+        /// Fail if local access and external routes are both declared.
+        #[arg(long)]
+        deny_disclosure: bool,
+        /// Fail if the reference runtime lacks a requested feature.
+        #[arg(long)]
+        require_support: bool,
+    },
     /// Lint skills. Hardened skills (with `hardened` frontmatter) are also checked against the contract.
     Lint {
         /// Skill directories or SKILL.md files.
@@ -91,6 +105,12 @@ fn main() -> ExitCode {
 /// `Ok(false)` = ran fine but found problems.
 fn run(command: Command) -> Result<bool> {
     match command {
+        Command::Inspect {
+            paths,
+            json,
+            deny_disclosure,
+            require_support,
+        } => Ok(inspect(&paths, json, deny_disclosure, require_support)),
         Command::Lint { paths } => {
             let mut clean = true;
             for path in paths {
@@ -174,4 +194,67 @@ fn report(dir: &Path, errors: &[String]) {
     for e in errors {
         println!("{}: error: {e}", dir.display());
     }
+}
+
+fn inspect(paths: &[PathBuf], machine: bool, deny: bool, require: bool) -> bool {
+    let mut reports = Vec::new();
+    let mut success = true;
+    for path in paths {
+        let label = path.to_string_lossy().escape_debug().to_string();
+        let checked = policy::check_dir(path).and_then(|errors| {
+            anyhow::ensure!(errors.is_empty(), "{}", errors.join(", "));
+            Ok((skill::manifest(path)?, skill::manifest_digest(path)?))
+        });
+        let mut row = json!({"path": path.to_string_lossy(), "policy_pass":false, "integrity": "failed", "publisher": "unverified",
+            "enforcement": "none"});
+        match checked {
+            Err(error) => {
+                success = false;
+                row["error"] = json!(error.to_string());
+                if !machine {
+                    println!("{label}  FAILED  {}", error.to_string().escape_debug());
+                }
+            }
+            Ok((m, digest)) => {
+                let caps = &m["capabilities"];
+                let routes = policy::disclosure_routes(caps);
+                let missing = policy::unsupported(caps);
+                let risk = policy::risk_class(&m);
+                let context = policy::context(&m);
+                let pass = (routes.is_empty() || !deny) && (missing.is_empty() || !require);
+                success &= pass;
+                row["manifest_digest"] = json!(digest);
+                row["integrity"] = json!("verified");
+                row["policy_pass"] = json!(pass);
+                row["context"] = json!(context);
+                row["risk"] = json!(risk);
+                row["capabilities"] = caps.clone();
+                row["unsupported"] = json!(missing);
+                row["disclosure_routes"] = json!(routes);
+                if !machine {
+                    println!(
+                        "{label}  requested context {context}  risk {risk}  integrity verified"
+                    );
+                    println!("  manifest  {digest}");
+                    println!("  grants  {caps}");
+                    if !routes.is_empty() {
+                        println!("  local data can leave through {}", routes.join(", "));
+                    }
+                    for reason in missing {
+                        println!("  unsupported  {reason:?}");
+                    }
+                    if !pass {
+                        println!("  FAILED policy");
+                    }
+                }
+            }
+        }
+        reports.push(row);
+    }
+    if machine {
+        println!("{}", json!(reports));
+    } else {
+        println!("Static inspection only. Publisher unverified. No permissions enforced.");
+    }
+    success
 }

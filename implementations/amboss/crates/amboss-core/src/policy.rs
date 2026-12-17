@@ -602,6 +602,99 @@ amboss harden {} --out <dir>",
     Ok(errors)
 }
 
+/// Static restrictions of the reference runtime. Machine and harness checks come later.
+#[must_use]
+pub fn unsupported(caps: &Value) -> Vec<String> {
+    let mut why = Vec::new();
+    for tool in strings(&caps["tools"]) {
+        if is_package(&tool) {
+            why.push(format!(
+                "tools {tool}: amboss has no sandboxed package installer yet"
+            ));
+        }
+    }
+    if has(caps, "run", "scripts") {
+        why.push("run: scripts: amboss does not run skill scripts yet".into());
+    }
+    if !strings(&caps["browser"]).is_empty() {
+        why.push("browser: amboss has no browser to drive yet".into());
+    }
+    for host in strings(&caps["network"]) {
+        if host.starts_with("*.") {
+            why.push(format!(
+                "network {host}: amboss does not bundle the Public Suffix List, so it cannot \
+check wildcard hosts"
+            ));
+        } else if host.starts_with('{') {
+            why.push(format!(
+                "network {host}: typed hosts need a consent prompt amboss does not have yet"
+            ));
+        }
+    }
+    for (id, service) in services(caps) {
+        let route = &service["via"];
+        let problem = if strings(&service["access"]).contains(&"spend".to_string()) {
+            Some("spend needs a budget set at consent, which amboss does not have yet")
+        } else if service.get("account").is_some() || service.get("repo").is_some() {
+            Some("accounts and targets bound at consent are not supported yet")
+        } else if service.get("credentials").is_some() {
+            Some("amboss cannot store service credentials yet")
+        } else if route.get("http").is_some() {
+            Some("amboss has no HTTP broker yet")
+        } else if route["mcp"]
+            .as_str()
+            .is_some_and(|m| m.starts_with("https://") || m.starts_with("~~"))
+        {
+            Some("amboss reaches only MCP servers from your configuration, by name")
+        } else {
+            None
+        };
+        if let Some(problem) = problem {
+            why.push(format!("services.{id}: {problem}"));
+        }
+    }
+    why
+}
+
+/// Grants that can expose local content, including implicit reads.
+#[must_use]
+pub fn local_access(caps: &Value) -> bool {
+    ["read", "write", "git"]
+        .iter()
+        .any(|field| !strings(&caps[field]).is_empty())
+        || ["project-code", "install", "scripts"]
+            .iter()
+            .any(|action| has(caps, "run", action))
+}
+
+/// Explicit routes by which local data could leave the project. This is a grant
+/// check, not a claim about the model provider or the behaviour of project code.
+#[must_use]
+pub fn disclosure_routes(caps: &Value) -> Vec<&'static str> {
+    let any = |field: &str| !strings(&caps[field]).is_empty();
+    if !local_access(caps) {
+        return Vec::new();
+    }
+    let mut routes = Vec::new();
+    for field in ["network", "provider", "browser"] {
+        if any(field) {
+            routes.push(field);
+        }
+    }
+    if services(caps).next().is_some() {
+        routes.push("services");
+    }
+    if has(caps, "git", "push") {
+        routes.push("push");
+    }
+    for action in ["install", "agents"] {
+        if has(caps, "run", action) {
+            routes.push(action);
+        }
+    }
+    routes
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -772,6 +865,26 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&n).unwrap(),
             r#"{"read":["$REPO_ROOT/docs/**"],"write":["$REPO_ROOT/**"],"git":["local","push"],"run":["project-code","install"],"tools":["npm:x@1.0.0"]}"#
+        );
+    }
+
+    #[test]
+    fn disclosure_includes_implicit_reads_and_outward_actions() {
+        assert!(disclosure_routes(&json!({"network":["public"]})).is_empty());
+        assert!(disclosure_routes(&json!({"git":["local"]})).is_empty());
+        assert_eq!(
+            disclosure_routes(&json!({"write":["$WORK_DIR/**"],"provider":["search"]})),
+            ["provider"]
+        );
+        assert_eq!(
+            disclosure_routes(&json!({"git":["push"],"run":["install","agents"]})),
+            ["push", "install", "agents"]
+        );
+        assert_eq!(
+            disclosure_routes(
+                &json!({"run":["project-code"],"services":{"forge":{"access":["read"]}}})
+            ),
+            ["services"]
         );
     }
 
