@@ -2,7 +2,7 @@
 name: grilling
 description: Grill the user relentlessly about a plan, decision, or idea. Use when the user wants to stress-test their thinking, or uses any 'grill' trigger phrases.
 hardened:
-  version: "0.6.0"
+  version: "0.1.0"
   context: "conversation"
   source:
     repo: "https://github.com/mattpocock/skills"

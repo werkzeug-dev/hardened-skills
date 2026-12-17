@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The 0.6.0 draft schema accepts the README example and rejects the 0.5.0 shapes it replaced
+//! The 0.1.0 draft schema accepts the README example and rejects shapes it does not define
 //! and the red-team cases it can express.
-// ponytail: schema smoke test only; the 0.6.0 conformance suite comes with the implementation.
+// ponytail: schema smoke test only; the 0.1.0 conformance suite comes with the implementation.
 
 use serde_json::{Value, json};
 
 fn validator() -> jsonschema::Validator {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../../../contract/0.6.0/hardened-skill.schema.json"
+        "/../../../../contract/0.1.0/hardened-skill.schema.json"
     );
     let schema: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     jsonschema::validator_for(&schema).unwrap()
@@ -20,17 +20,17 @@ fn digest() -> String {
 
 fn manifest(capabilities: &Value) -> Value {
     json!({
-        "version": "0.6.0",
+        "version": "0.1.0",
         "capabilities": capabilities,
         "files": { "SKILL.md": digest() },
         "hardened-by": { "tool": "amboss@0.4.0" }
     })
 }
 
-/// The manifest example in contract/0.6.0/README.md.
+/// The manifest example in contract/0.1.0/README.md.
 fn readme_example() -> Value {
     json!({
-        "version": "0.6.0",
+        "version": "0.1.0",
         "context": "isolated",
         "asks": true,
         "source": {
@@ -62,7 +62,7 @@ fn readme_example() -> Value {
 }
 
 #[test]
-fn schema_060() {
+fn schema_010() {
     let v = validator();
     assert!(v.is_valid(&readme_example()));
 
@@ -105,7 +105,7 @@ fn schema_060() {
     }
 
     let invalid = [
-        // 0.5.0 shapes
+        // shapes the schema does not define
         json!({ "git": ["commit"] }),
         json!({ "commands": ["git status"] }),
         json!({ "web": ["search"] }),

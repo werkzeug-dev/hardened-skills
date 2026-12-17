@@ -44,7 +44,7 @@ def vectors():
         verdict(lambda: directory(case), case)
     passed["directories"] = len(cases("directories"))
     for case in cases("values"):
-        m = {"version": "0.6.0", "capabilities": {}, "files": {"SKILL.md": "sha256:" + "0"*64},
+        m = {"version": "0.1.0", "capabilities": {}, "files": {"SKILL.md": "sha256:" + "0"*64},
              "hardened-by": {"tool": "test"}}
         if case["kind"] == "skill":
             m["skills"] = [case["value"]]

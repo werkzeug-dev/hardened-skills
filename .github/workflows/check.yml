@@ -28,11 +28,11 @@ jobs:
           python3 tools/bundle.py
           cd dist
           shasum -a 256 -c SHA256SUMS
-          unzip -tq hardened-skills-0.6.0-draft.zip
+          unzip -tq hardened-skills-0.1.0-draft.zip
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: hardened-skills-draft
           path: |
-            dist/hardened-skills-0.6.0-draft.zip
+            dist/hardened-skills-0.1.0-draft.zip
             dist/SHA256SUMS
           if-no-files-found: error

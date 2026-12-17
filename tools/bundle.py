@@ -6,8 +6,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "dist"
-SPEC = ROOT / "contract/0.6.0"
-BUNDLE = "hardened-skills-0.6.0-draft.zip"
+SPEC = ROOT / "contract/0.1.0"
+BUNDLE = "hardened-skills-0.1.0-draft.zip"
 
 
 def bundle():

@@ -3,7 +3,7 @@ name: loop-me
 description: Grill me about specs for the workflows I want to build, within this workspace.
 disable-model-invocation: true
 hardened:
-  version: "0.6.0"
+  version: "0.1.0"
   context: "conversation"
   source:
     repo: "https://github.com/mattpocock/skills"

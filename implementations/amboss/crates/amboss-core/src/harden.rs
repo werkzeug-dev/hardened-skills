@@ -470,7 +470,7 @@ fn from_allowed_tools(value: Option<&Value>, warnings: &mut Vec<String>) -> Valu
     caps
 }
 
-/// Capabilities in the agent's flat shape (`forge` and `mcp` as lists, like 0.5.0) → the contract's:
+/// Capabilities in the agent's flat shape (`forge` and `mcp` as lists) → the contract's:
 /// `services.forge`, and one `via: mcp` service per server. MCP services get read and write
 /// access: unclassified tools are outward anyway, and the author narrows them.
 fn to_contract(flat: &Value, warnings: &mut Vec<String>) -> Value {
@@ -777,7 +777,7 @@ mod tests {
     #[test]
     fn writes_quoted_yaml() {
         let m = json!({
-            "version": "0.6.0",
+            "version": "0.1.0",
             "capabilities": { "read": ["$REPO_ROOT/**"], "services": { "forge": { "access": ["read"] } } },
             "files": { "SKILL.md": "sha256:x", "a b.md": "sha256:y" },
             "hardened-by": { "tool": "amboss@1" }
@@ -785,7 +785,7 @@ mod tests {
         let yaml = to_yaml(&m);
         assert_eq!(
             yaml,
-            "version: \"0.6.0\"\ncapabilities:\n  read: [\"$REPO_ROOT/**\"]\n  services:\n    forge: { access: [\"read\"] }\nfiles:\n  SKILL.md: \"sha256:x\"\n  \"a b.md\": \"sha256:y\"\nhardened-by: { tool: \"amboss@1\" }\n"
+            "version: \"0.1.0\"\ncapabilities:\n  read: [\"$REPO_ROOT/**\"]\n  services:\n    forge: { access: [\"read\"] }\nfiles:\n  SKILL.md: \"sha256:x\"\n  \"a b.md\": \"sha256:y\"\nhardened-by: { tool: \"amboss@1\" }\n"
         );
         assert_eq!(skill::parse_manifest(&yaml).unwrap(), m);
     }
@@ -854,7 +854,7 @@ mod tests {
         fs::write(src.join("SKILL.md"), skill_md).unwrap();
         fs::write(src.join("a.md"), "a").unwrap();
         let files = ["SKILL.md".to_string(), "a.md".to_string()];
-        let err = write_out(&src, &out, &files, skill_md, "version: \"0.6.0\"\n").unwrap_err();
+        let err = write_out(&src, &out, &files, skill_md, "version: \"0.1.0\"\n").unwrap_err();
         assert!(err.to_string().contains("does not verify"), "{err}");
         assert_eq!(
             fs::read_dir(tmp.path()).unwrap().count(),
@@ -882,9 +882,9 @@ mod tests {
 
     #[test]
     fn lists_grants_the_agent_added() {
-        let before = json!({ "version": "0.6.0", "capabilities": { "read": ["$WORK_DIR/**"] }, "files": { "a": "x" } });
+        let before = json!({ "version": "0.1.0", "capabilities": { "read": ["$WORK_DIR/**"] }, "files": { "a": "x" } });
         let after = json!({
-            "version": "0.6.0", "context": "conversation",
+            "version": "0.1.0", "context": "conversation",
             "capabilities": { "read": ["$WORK_DIR/**"], "run": ["project-code"], "git": ["read", "push"] },
             "files": { "b": "y" }
         });

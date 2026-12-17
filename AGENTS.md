@@ -21,7 +21,7 @@ and [GOVERNANCE.md](GOVERNANCE.md) before changing specification requirements.
 
 - Find the current draft in [contract/README.md](contract/README.md). Keep published
   versions immutable. An incompatible change requires a new contract version,
-  migration notes, a new schema identifier and tests for both versions.
+  a new schema identifier and tests for both versions.
 - Keep shared cases independent of amboss. Specify expected results from the
   contract. Add cases for accepted and rejected inputs. Report disagreements
   between the text, schema and tests before changing required behaviour.
@@ -49,7 +49,7 @@ cargo test --locked --workspace
 ```
 
 After changing `contract/<version>/conformance/`, also run
-`cargo test -p amboss-core --test contract_060`.
+`cargo test -p amboss-core --test contract_010`.
 
 For changes to the specification, readers, examples or registry, run the
 [cross-language comparison](CONTRIBUTING.md#verification) and test both readers
@@ -70,6 +70,6 @@ Keep generated files and temporary environments out of Git.
   Start the summary with a lower-case imperative verb. Limit the subject to
   72 characters and omit the final period. Explain the reason in the body.
 - For incompatible changes, add `!` before the colon and a `BREAKING CHANGE:`
-  footer with migration instructions. A runtime API change and a manifest
+  footer. A runtime API change and a manifest
   format change have separate versioning requirements.
 - Commit or push only when requested. A commit request does not authorize a push.

@@ -1,6 +1,6 @@
 # Implementation status
 
-These are project tests of draft 0.6.0. Both implementations live in this repository.
+These are project tests of draft 0.1.0. Both implementations live in this repository.
 They use separate parsing code and the same public schema and test data.
 Neither has independent certification.
 

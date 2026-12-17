@@ -1,6 +1,6 @@
 # 0002 · Manifest transport
 
-Draft for a future version. The only 0.6.0 representation is the final embedded `hardened:` key.
+Draft for a future version. The only 0.1.0 representation is the final embedded `hardened:` key.
 
 Some Agent Skills readers reject additional top-level properties. Test a separate
 `hardened.yaml` containing the manifest mapping beside `SKILL.md`. Do not silently convert

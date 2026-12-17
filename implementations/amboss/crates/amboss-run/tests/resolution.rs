@@ -6,7 +6,7 @@ use std::fs;
 #[test]
 fn resolve_grants_in_disposable_filesystem() {
     let suite: Value = serde_json::from_str(include_str!(
-        "../../../../../contract/0.6.0/conformance/paths.json"
+        "../../../../../contract/0.1.0/conformance/paths.json"
     ))
     .unwrap();
     for case in suite["resolution"].as_array().unwrap() {

@@ -2,7 +2,7 @@
 name: domain-modeling
 description: Build and sharpen a project's domain model. Use when discussing codebase terminology, writing or editing a GLOSSARY.md, or recording or editing an ADR.
 hardened:
-  version: "0.6.0"
+  version: "0.1.0"
   source:
     repo: "https://github.com/mattpocock/skills"
     path: "skills/engineering/domain-modeling"

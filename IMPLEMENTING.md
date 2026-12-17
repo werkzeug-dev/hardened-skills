@@ -15,17 +15,17 @@ cargo run --locked -p amboss -- inspect examples/outline
 ```
 
 Both outputs must give the same manifest digest, requested context and risk class.
-The expected values for the outline are `sha256:8679debdaf12f4863a7f8952776b406ca5881cf4024e571620aae7b806988a79`, `isolated` and `read-only`.
+The expected values for the outline are `sha256:7e2c983bdf7f28c62108c410459bfc51462050828c54fa3bf44d3300976a65f5`, `isolated` and `read-only`.
 The context describes a request. Neither command starts an isolated run.
 
 ## Implement a reader
 
-1. Read a stable snapshot. Start with the [directory vectors](contract/0.6.0/conformance/directories.json).
+1. Read a stable snapshot. Start with the [directory vectors](contract/0.1.0/conformance/directories.json).
    Reject links, special files, duplicate names and invalid UTF-8 before interpreting content.
 2. Locate the exact frontmatter delimiters. Parse the entire header and the final `hardened:` block
    independently. Reject duplicate keys, aliases and disagreement. Preserve the original bytes.
-3. Check the version and [schema](contract/0.6.0/hardened-skill.schema.json). Apply the
-   [additional rules](contract/0.6.0/conformance/README.md#rules-named-in-manifestsjson).
+3. Check the version and [schema](contract/0.1.0/hardened-skill.schema.json). Apply the
+   [additional rules](contract/0.1.0/conformance/README.md#rules-named-in-manifestsjson).
 4. Hash the bytes from the start of `hardened:` to the start of the closing delimiter.
    Hash `SKILL.md` again with only those bytes removed. Hash the other files as stored.
    Compare the complete inventory and each digest. Never hash a YAML reserialization.
@@ -33,12 +33,12 @@ The context describes a request. Neither command starts an isolated run.
 
 ## Implement a host
 
-Resolve placeholders for this project. Check the [forbidden targets](contract/0.6.0/README.md#forbidden-targets).
+Resolve placeholders for this project. Check the [forbidden targets](contract/0.1.0/README.md#forbidden-targets).
 Apply local policy. Refuse requirements that the host cannot provide. Show the effective
 grants and any external routes before the model sees the skill. Save consent against the
 verified identity, version, grants and environment. Repeat verification before launch.
 
-Map native tools to [abstract actions](contract/0.6.0/README.md#abstract-actions).
+Map native tools to [abstract actions](contract/0.1.0/README.md#abstract-actions).
 Test each decision against real host operations. Never infer isolation from a passing schema check.
 For example, a write to a file outside an approved path can succeed in a private copy.
 The host must exclude that change from the patch.

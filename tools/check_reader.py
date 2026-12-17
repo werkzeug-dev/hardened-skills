@@ -6,7 +6,7 @@ import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-SUITE = Path(__file__).resolve().parents[1] / "contract/0.6.0/conformance/directories.json"
+SUITE = Path(__file__).resolve().parents[1] / "contract/0.1.0/conformance/directories.json"
 
 
 def check(command, case):

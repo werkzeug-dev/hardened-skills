@@ -3,7 +3,7 @@ name: to-tickets
 description: Break a plan, spec, or the current conversation into a set of tracer-bullet tickets, each declaring its blocking edges, published to the configured tracker (edges as text in one file per ticket locally, or native blocking links on a real tracker).
 disable-model-invocation: true
 hardened:
-  version: "0.6.0"
+  version: "0.1.0"
   asks: true
   source:
     repo: "https://github.com/mattpocock/skills"

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! `amboss-run`: run a hardened skill's agent in a sandbox and review its changes as one patch.
-//! The isolated profile of contract 0.6.0, as far as this runtime provides it.
+//! The isolated profile of contract 0.1.0, as far as this runtime provides it.
 //!
 //! Harness-free: the caller (a harness integration) starts the agent and tells amboss what the
 //! agent needs; amboss names no harness.
@@ -1806,7 +1806,7 @@ mod tests {
         let md = skill::with_manifest(
             &format!("---\nname: {name}\ndescription: Test.\n---\nDo it.\n"),
             &format!(
-                "version: \"0.6.0\"\n{manifest}files: {{}}\nhardened-by: {{ tool: \"test\" }}\n"
+                "version: \"0.1.0\"\n{manifest}files: {{}}\nhardened-by: {{ tool: \"test\" }}\n"
             ),
         )?;
         std::fs::write(dir.join(skill::SKILL_MD), md)?;

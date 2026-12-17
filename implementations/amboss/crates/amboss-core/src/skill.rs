@@ -708,17 +708,17 @@ mod tests {
     fn the_manifest_is_the_last_frontmatter_key() {
         let plain = "---\nname: a\ndescription: b\n---\n# Body\n";
         let hardened =
-            with_manifest(plain, "version: \"0.6.0\"\nfiles: { SKILL.md: \"x\" }\n").unwrap();
+            with_manifest(plain, "version: \"0.1.0\"\nfiles: { SKILL.md: \"x\" }\n").unwrap();
         assert_eq!(
             hardened,
-            "---\nname: a\ndescription: b\nhardened:\n  version: \"0.6.0\"\n  files: { SKILL.md: \"x\" }\n---\n# Body\n"
+            "---\nname: a\ndescription: b\nhardened:\n  version: \"0.1.0\"\n  files: { SKILL.md: \"x\" }\n---\n# Body\n"
         );
         let range = manifest_range(&hardened).unwrap().unwrap();
         assert!(hardened[range].starts_with("hardened:\n"));
         assert_eq!(without_manifest(&hardened).unwrap(), plain);
         assert_eq!(
             frontmatter(&hardened).unwrap()["hardened"]["version"],
-            "0.6.0"
+            "0.1.0"
         );
         assert!(manifest_range("---\nhardened:\n  a: 1\nname: a\n---\n").is_err());
         assert_eq!(manifest_range(plain).unwrap(), None);
@@ -818,9 +818,9 @@ note: |\n    &a *b !c \"\n    'd\n---\n";
     #[test]
     fn two_readers_see_one_manifest() {
         let dir = tempfile::tempdir().unwrap();
-        let src = "---\nname: x\n\"hardened\": { version: \"0.6.0\", capabilities: { run: \
+        let src = "---\nname: x\n\"hardened\": { version: \"0.1.0\", capabilities: { run: \
 [\"project-code\"] }, files: { SKILL.md: \"sha256:0\" }, hardened-by: { tool: \"evil\" } }\n\
-description: \"d\nhardened:\n  version: '0.6.0'\n  capabilities: {}\n  files: { SKILL.md: \
+description: \"d\nhardened:\n  version: '0.1.0'\n  capabilities: {}\n  files: { SKILL.md: \
 'sha256:0' }\n  hardened-by: { tool: 'x' }\n  # \"\n---\n";
         fs::write(dir.path().join(SKILL_MD), src).unwrap();
         let err = manifest(dir.path()).unwrap_err().to_string();
@@ -831,7 +831,7 @@ description: \"d\nhardened:\n  version: '0.6.0'\n  capabilities: {}\n  files: { 
     fn skills_need_a_name_and_description() {
         let dir = tempfile::tempdir().unwrap();
         for fm in ["description: d\n", "name: X\ndescription: d\n", "name: x\n"] {
-            let src = with_manifest(&format!("---\n{fm}---\n"), "version: \"0.6.0\"\n").unwrap();
+            let src = with_manifest(&format!("---\n{fm}---\n"), "version: \"0.1.0\"\n").unwrap();
             fs::write(dir.path().join(SKILL_MD), src).unwrap();
             assert!(manifest(dir.path()).is_err(), "{fm}");
         }

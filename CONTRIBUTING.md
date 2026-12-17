@@ -14,7 +14,7 @@ Rust toolchain and the Python dependency graph.
 cargo fmt --all --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
-cargo test -p amboss-core --test contract_060
+cargo test -p amboss-core --test contract_010
 mkdir -p target
 cargo run --locked --quiet -p amboss -- inspect --json registry/*/* examples/* > target/amboss.json
 uv run --locked python implementations/python/check.py --compare target/amboss.json

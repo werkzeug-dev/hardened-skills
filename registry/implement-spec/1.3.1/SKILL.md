@@ -3,7 +3,7 @@ name: implement-spec
 description: "Implement the result of /to-spec and /to-tickets in code."
 disable-model-invocation: true
 hardened:
-  version: "0.6.0"
+  version: "0.1.0"
   source:
     repo: "https://github.com/mattpocock/skills"
     path: "skills/engineering/implement-spec"

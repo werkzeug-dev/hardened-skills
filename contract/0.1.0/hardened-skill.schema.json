@@ -1,129 +1,201 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/werkzeug-dev/hardened-skills/contract/0.1.0/hardened-skill.schema.json",
-  "title": "Hardened SKILL.md frontmatter",
-  "description": "Frontmatter of a hardened Agent Skill. Harness-specific top-level keys (e.g. disable-model-invocation) are kept; `allowed-tools` is forbidden because hardened skills pre-approve nothing.",
+  "title": "hardened (SKILL.md frontmatter, contract 0.1.0, draft)",
+  "description": "Manifest of a hardened Agent Skill: the value of the last frontmatter key `hardened` in SKILL.md.",
   "type": "object",
   "required": [
-    "name",
-    "description",
-    "hardened"
+    "version",
+    "capabilities",
+    "files",
+    "hardened-by"
   ],
-  "not": {
-    "required": [
-      "allowed-tools"
-    ]
-  },
   "properties": {
-    "name": {
-      "type": "string",
-      "maxLength": 64,
-      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+    "version": {
+      "const": "0.1.0"
     },
-    "description": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 1024
+    "context": {
+      "enum": [
+        "isolated",
+        "conversation"
+      ],
+      "default": "isolated",
+      "description": "isolated: works from a task description alone. conversation: needs the user's live conversation; never isolated."
     },
-    "license": {
-      "type": "string"
+    "activation": {
+      "enum": [
+        "invoked",
+        "session"
+      ],
+      "default": "invoked",
+      "description": "session: the user turns the skill on for a session; requires context: conversation. Adds no grants."
     },
-    "compatibility": {
-      "type": "string",
-      "maxLength": 500
+    "asks": {
+      "type": "boolean",
+      "default": false,
+      "description": "An isolated skill may ask the user questions through the harness. Ignored for conversation skills."
     },
-    "metadata": {
+    "source": {
+      "$ref": "#/$defs/source"
+    },
+    "capabilities": {
+      "$ref": "#/$defs/capabilities"
+    },
+    "rationale": {
+      "description": "Why the skill needs a capability field. Shown to the user, never binding.",
       "type": "object",
+      "propertyNames": {
+        "enum": [
+          "read",
+          "write",
+          "git",
+          "run",
+          "tools",
+          "network",
+          "provider",
+          "browser",
+          "services"
+        ]
+      },
       "additionalProperties": {
-        "type": "string"
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 300,
+        "pattern": "^[^\\u0000-\\u001f\\u007f\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]+$"
       }
     },
-    "hardened": {
-      "$ref": "#/$defs/hardened"
-    }
-  },
-  "$defs": {
-    "hardened": {
+    "skills": {
+      "description": "Skills this skill invokes, reads or loads at run time: a name, optionally pinned to a manifest digest.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*(@sha256:[0-9a-f]{64})?$"
+      }
+    },
+    "files": {
+      "$ref": "#/$defs/files"
+    },
+    "hardened-by": {
+      "description": "Who produced the manifest. Informational; never trusted.",
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "version",
-        "permissions",
-        "files",
-        "hardened-by"
+        "tool"
       ],
       "properties": {
-        "version": {
-          "const": "0.1.0",
-          "description": "Contract version this skill conforms to."
+        "tool": {
+          "type": "string",
+          "minLength": 1
         },
-        "source": {
-          "$ref": "#/$defs/source"
-        },
-        "permissions": {
-          "$ref": "#/$defs/permissions"
-        },
-        "skills": {
-          "description": "Other skills this skill invokes. Each runs under its own permissions.",
-          "type": "array",
-          "uniqueItems": true,
-          "items": {
-            "type": "string",
-            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+        "by": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  },
+  "patternProperties": {
+    "^x-": {
+      "description": "Extensions. Harnesses ignore them and never use them to widen grants."
+    }
+  },
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "description": "Agents outside the session and the user's browser only make sense from the user's session.",
+      "if": {
+        "required": [
+          "capabilities"
+        ],
+        "properties": {
+          "capabilities": {
+            "anyOf": [
+              {
+                "required": [
+                  "run"
+                ],
+                "properties": {
+                  "run": {
+                    "contains": {
+                      "const": "agents"
+                    }
+                  }
+                }
+              },
+              {
+                "required": [
+                  "browser"
+                ],
+                "properties": {
+                  "browser": {
+                    "contains": {
+                      "const": "session"
+                    }
+                  }
+                }
+              }
+            ]
           }
-        },
-        "files": {
-          "description": "SHA-256 of every bundled file except SKILL.md, keyed by path relative to the skill directory.",
-          "type": "object",
-          "propertyNames": {
-            "pattern": "^[^/\\\\]",
-            "not": {
-              "pattern": "(^|/)\\.\\.(/|$)"
-            }
-          },
-          "additionalProperties": {
-            "type": "string",
-            "pattern": "^sha256:[0-9a-f]{64}$"
-          }
-        },
-        "hardened-by": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "tool",
-            "agent"
-          ],
-          "properties": {
-            "tool": {
-              "type": "string",
-              "description": "e.g. amboss@0.1.0, or manual"
-            },
-            "agent": {
-              "enum": [
-                "claude",
-                "codex",
-                "none"
-              ]
-            }
+        }
+      },
+      "then": {
+        "required": [
+          "context"
+        ],
+        "properties": {
+          "context": {
+            "const": "conversation"
           }
         }
       }
     },
+    {
+      "description": "Session activation runs in the user's session.",
+      "if": {
+        "required": [
+          "activation"
+        ],
+        "properties": {
+          "activation": {
+            "const": "session"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "context"
+        ],
+        "properties": {
+          "context": {
+            "const": "conversation"
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
     "source": {
       "type": "object",
       "additionalProperties": false,
       "required": [
         "repo",
         "path",
-        "version"
+        "commit"
       ],
       "properties": {
         "repo": {
           "type": "string",
-          "format": "uri"
+          "format": "uri",
+          "pattern": "^https://"
         },
         "path": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1
+        },
+        "commit": {
+          "type": "string",
+          "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
         },
         "version": {
           "type": "string"
@@ -133,110 +205,511 @@
         }
       }
     },
-    "permissions": {
+    "segments": {
+      "description": "No empty, '.' or '..' segments, no backslashes or control characters, and '**' only as a whole segment.",
+      "not": {
+        "pattern": "(/\\.{1,2}(/|$))|//|\\\\|/$|[\\u0000-\\u001f\\u007f]|[^/]\\*\\*|\\*\\*[^/]"
+      }
+    },
+    "projectPath": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/segments"
+        },
+        {
+          "type": "string",
+          "pattern": "^\\$(REPO_ROOT|WORK_DIR|SKILL_STATE|OUTPUT_DIR)(/[^/\\\\]+)*$"
+        }
+      ]
+    },
+    "tempPath": {
+      "description": "A file directly in $TEMP_DIR with a literal prefix of at least three characters before any '*'.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/segments"
+        },
+        {
+          "type": "string",
+          "pattern": "^\\$TEMP_DIR/[^/*\\\\]{3}[^/\\\\]*$"
+        }
+      ]
+    },
+    "homePath": {
+      "description": "Below $USER_HOME; the first segment names a file or directory literally.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/segments"
+        },
+        {
+          "type": "string",
+          "pattern": "^\\$USER_HOME/[^/*\\\\]+(/[^/\\\\]+)*$"
+        }
+      ]
+    },
+    "readPath": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/projectPath"
+        },
+        {
+          "$ref": "#/$defs/tempPath"
+        },
+        {
+          "$ref": "#/$defs/homePath"
+        }
+      ]
+    },
+    "writePath": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/projectPath"
+        },
+        {
+          "$ref": "#/$defs/tempPath"
+        }
+      ]
+    },
+    "host": {
+      "description": "A DNS name, *.domain (not on or above a Public Suffix List entry; checked outside the schema), {label}.domain or {label}, each with optional :port (default 443). No IP literals.",
+      "type": "string",
+      "maxLength": 259,
+      "pattern": "^((\\*\\.|\\{[a-z0-9]+(-[a-z0-9]+)*\\}\\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?|\\{[a-z0-9]+(-[a-z0-9]+)*\\})(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?$"
+    },
+    "capabilities": {
+      "description": "What the skill needs. Everything not listed is denied.",
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "files",
-        "shell",
-        "network",
-        "mcp"
-      ],
       "properties": {
-        "files": {
+        "read": {
+          "description": "Files the skill and every command it starts may read.",
           "type": "array",
+          "uniqueItems": true,
           "items": {
-            "$ref": "#/$defs/file-grant"
+            "$ref": "#/$defs/readPath"
           }
         },
-        "shell": {
+        "write": {
+          "description": "Files the skill may change; reviewed before they reach the user, except $SKILL_STATE.",
           "type": "array",
+          "uniqueItems": true,
           "items": {
-            "$ref": "#/$defs/shell-grant"
+            "$ref": "#/$defs/writePath"
+          }
+        },
+        "git": {
+          "description": "read: history; local: branches, commits and bisect in the private copy; push is outward.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "read",
+              "local",
+              "push"
+            ]
+          }
+        },
+        "run": {
+          "description": "project-code runs any code inside the grants; scripts runs the skill's pinned scripts; agents (outside the session) is outward.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "project-code",
+              "install",
+              "scripts",
+              "agents"
+            ]
+          }
+        },
+        "tools": {
+          "description": "Pinned packages the harness installs after consent, or patterns for installed programs.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/package"
+              },
+              {
+                "$ref": "#/$defs/programPattern"
+              }
+            ]
           }
         },
         "network": {
-          "description": "Hosts the skill may reach (fetch, search, or via shell). Optional :port.",
+          "description": "Hosts reachable without the user's credentials; `public` for every public host on 443; `localhost` for servers this run starts.",
           "type": "array",
           "uniqueItems": true,
           "items": {
-            "type": "string",
-            "pattern": "^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?$"
+            "anyOf": [
+              {
+                "$ref": "#/$defs/host"
+              },
+              {
+                "enum": [
+                  "public",
+                  "localhost"
+                ]
+              }
+            ]
           }
         },
-        "mcp": {
-          "description": "MCP tools as server/tool.",
+        "provider": {
+          "description": "search: query text to a search service outside the sandbox.",
           "type": "array",
           "uniqueItems": true,
           "items": {
-            "type": "string",
-            "pattern": "^[A-Za-z0-9_-]+/[A-Za-z0-9_*-]+$"
+            "enum": [
+              "search"
+            ]
+          }
+        },
+        "browser": {
+          "description": "isolated: own profile; session: the user's signed-in browser on granted sites (outward).",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "isolated",
+              "session"
+            ]
+          }
+        },
+        "services": {
+          "description": "The user's accounts and local apps, reached through the broker.",
+          "type": "object",
+          "properties": {
+            "forge": {
+              "$ref": "#/$defs/forge"
+            }
+          },
+          "propertyNames": {
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/service"
           }
         }
+      },
+      "allOf": [
+        {
+          "description": "Install scripts run project code.",
+          "if": {
+            "required": [
+              "run"
+            ],
+            "properties": {
+              "run": {
+                "contains": {
+                  "const": "install"
+                }
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "run"
+            ],
+            "properties": {
+              "run": {
+                "contains": {
+                  "const": "project-code"
+                }
+              }
+            }
+          }
+        },
+        {
+          "description": "run: project-code already allows every installed program; only packages may be added.",
+          "if": {
+            "required": [
+              "run"
+            ],
+            "properties": {
+              "run": {
+                "contains": {
+                  "const": "project-code"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "tools": {
+                "items": {
+                  "$ref": "#/$defs/package"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "files": {
+      "description": "SHA-256 of every file, keyed by relative path; SKILL.md included, digested without the manifest text.",
+      "type": "object",
+      "required": [
+        "SKILL.md"
+      ],
+      "propertyNames": {
+        "allOf": [
+          {
+            "pattern": "^[^/\\\\]"
+          },
+          {
+            "not": {
+              "pattern": "(^|/)\\.{1,2}(/|$)|//|\\\\|/$"
+            }
+          }
+        ]
+      },
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^sha256:[0-9a-f]{64}$"
       }
     },
-    "file-grant": {
+    "httpHost": {
+      "description": "An exact, {label}.domain or {label} host, or localhost:<port> for a local app. No wildcards.",
+      "type": "string",
+      "maxLength": 259,
+      "pattern": "^((\\{[a-z0-9]+(-[a-z0-9]+)*\\}\\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?|\\{[a-z0-9]+(-[a-z0-9]+)*\\}(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?|localhost:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))$"
+    },
+    "package": {
+      "description": "<ecosystem>:<name>@<exact release version>, installed by the harness in a sandbox after consent.",
+      "type": "string",
+      "pattern": "^(npm:(@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*|pypi:[A-Za-z0-9][A-Za-z0-9._-]*|cargo:[A-Za-z0-9][A-Za-z0-9_-]*|go:[a-z0-9][a-z0-9.-]*(/[A-Za-z0-9._-]+)+)@v?[0-9]+\\.[0-9]+(\\.[0-9]+)?([-+][0-9A-Za-z.-]+)?$",
+      "not": {
+        "pattern": "\\.\\."
+      }
+    },
+    "programPattern": {
+      "description": "Words separated by single spaces. The first names a program (not a path, not one the contract lists as never a pattern); a word is literal or '*' (one argument); a final '**' matches the remaining arguments.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._+-]+( (\\*|[^\\s*]+))*( \\*\\*)?$",
+      "not": {
+        "pattern": "^(git|gh|glab|tea|npm|npx|pnpm|yarn|bun|bunx|pip|pip3|pipx|uv|uvx|cargo|go|claude|codex|gemini|opencode|cursor-agent|sh|bash|zsh|fish|dash|ksh|csh|tcsh|pwsh|powershell|busybox|env|python[^ ]*|node|deno|ruby|perl|php|lua|luajit|tsx|ts-node|java|jshell|make|just|task|gradle|mvn|rake|nix|nix-shell|sudo|doas|su|docker|podman|nerdctl|osascript|open|xdg-open)( |$)"
+      }
+    },
+    "access": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "read",
+          "write",
+          "spend"
+        ]
+      }
+    },
+    "service": {
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "path",
+        "access",
+        "via"
+      ],
+      "properties": {
+        "access": {
+          "$ref": "#/$defs/access"
+        },
+        "optional": {
+          "type": "boolean",
+          "default": false
+        },
+        "account": {
+          "type": "string",
+          "pattern": "^\\{[a-z0-9]+(-[a-z0-9]+)*\\}$"
+        },
+        "via": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 1,
+          "additionalProperties": false,
+          "properties": {
+            "mcp": {
+              "type": "string",
+              "description": "A server in the user's configuration, an https URL, or ~~<category>.",
+              "pattern": "^(https://[^\\s]+|~~[a-z0-9]+(-[a-z0-9]+)*|[A-Za-z0-9_.-]+)$"
+            },
+            "cli": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/package"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9._+-]+$",
+                  "not": {
+                    "pattern": "^(git|gh|glab|tea|npm|npx|pnpm|yarn|bun|bunx|pip|pip3|pipx|uv|uvx|cargo|go|claude|codex|gemini|opencode|cursor-agent|sh|bash|zsh|fish|dash|ksh|csh|tcsh|pwsh|powershell|busybox|env|python[^ ]*|node|deno|ruby|perl|php|lua|luajit|tsx|ts-node|java|jshell|make|just|task|gradle|mvn|rake|nix|nix-shell|sudo|doas|su|docker|podman|nerdctl|osascript|open|xdg-open)( |$)"
+                  }
+                }
+              ],
+              "description": "Valid only with a vendor profile in the conformance suite."
+            },
+            "http": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/$defs/httpHost"
+              }
+            }
+          }
+        },
+        "env": {
+          "type": "object",
+          "description": "Only names the route's vendor profile lists as neutral; the deny pattern here is a floor.",
+          "propertyNames": {
+            "pattern": "^[A-Z_][A-Z0-9_]*$",
+            "not": {
+              "pattern": "^(PATH|HOME|ENV|BASH_ENV|NODE_OPTIONS|KUBECONFIG|LD_.*|DYLD_.*|.*_PROXY|PYTHON.*|PERL.*|RUBY.*|GIT_.*|XDG_.*|.*_CONFIG|.*_CONFIG_FILE|.*TOKEN.*|.*SECRET.*|.*KEY.*|.*PASSWORD.*|.*CREDENTIAL.*|.*_ENDPOINT.*|.*_URL|.*_HOST|ANTHROPIC_.*|OPENAI_.*)$"
+            }
+          },
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "credentials": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[A-Z_][A-Z0-9_]*$"
+              },
+              "secret": {
+                "type": "boolean",
+                "default": true
+              },
+              "optional": {
+                "type": "boolean",
+                "default": false
+              },
+              "host": {
+                "$ref": "#/$defs/httpHost"
+              },
+              "header": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9-]+$"
+              }
+            }
+          }
+        },
+        "tools": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]+$"
+          }
+        }
+      },
+      "allOf": [
+        {
+          "description": "MCP routes list their tools; other routes have none.",
+          "if": {
+            "properties": {
+              "via": {
+                "required": [
+                  "mcp"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "tools"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "tools"
+              ]
+            }
+          }
+        },
+        {
+          "description": "HTTP credentials name their host and header.",
+          "if": {
+            "properties": {
+              "via": {
+                "required": [
+                  "http"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "credentials": {
+                "items": {
+                  "required": [
+                    "host",
+                    "header"
+                  ]
+                }
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "credentials": {
+                "items": {
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "host"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "header"
+                        ]
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "forge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
         "access"
       ],
       "properties": {
-        "path": {
-          "description": "Must start with $HOME, $DIR, $REPO or $SKILL. Globs * and **. No `..`.",
-          "type": "string",
-          "pattern": "^\\$(HOME|DIR|REPO|SKILL)(/[^/]+)*$",
-          "not": {
-            "pattern": "(^|/)\\.\\.(/|$)"
-          }
-        },
         "access": {
-          "enum": [
-            "read",
-            "write"
-          ],
-          "description": "write implies read"
-        }
-      }
-    },
-    "shell-grant": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "command"
-      ],
-      "properties": {
-        "command": {
-          "type": "string",
-          "minLength": 1,
-          "description": "Command pattern; * matches any arguments."
-        },
-        "reason": {
-          "type": "string"
-        },
-        "approval": {
-          "enum": [
-            "auto",
-            "ask"
-          ],
-          "default": "auto"
-        }
-      },
-      "if": {
-        "properties": {
-          "approval": {
-            "const": "ask"
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "read",
+              "write"
+            ]
           }
         },
-        "required": [
-          "approval"
-        ]
-      },
-      "then": {
-        "required": [
-          "reason"
-        ]
+        "repo": {
+          "type": "string",
+          "pattern": "^([A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)+|\\{[a-z0-9]+(-[a-z0-9]+)*\\})$",
+          "not": {
+            "pattern": "\\.\\."
+          }
+        }
       }
     }
   }

@@ -9,7 +9,7 @@ use std::sync::LazyLock;
 use serde_json::Value;
 
 const COMMAND_LIST: &str =
-    include_str!("../../../../../contract/0.6.0/conformance/lists/command-capabilities.json");
+    include_str!("../../../../../contract/0.1.0/conformance/lists/command-capabilities.json");
 
 /// How the contract sees one command (an argv, after unwrapping).
 #[derive(Debug, Clone, PartialEq, Eq)]

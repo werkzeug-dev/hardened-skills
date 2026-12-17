@@ -7,29 +7,8 @@ registry/<skill>/<version>/SKILL.md   original instructions; the `hardened:` fro
                                      capabilities, source, and every bundled file pinned by SHA-256
 ```
 
-Every entry must validate against [contract/0.6.0](../contract/0.6.0/README.md) and match its
+Every entry must validate against [contract/0.1.0](../contract/0.1.0/README.md) and match its
 digests (`cargo test --test registry`).
-
-## Migration notes (0.5.0 to 0.6.0)
-
-The instructions did not change. The manifests did:
-
-- **Frontmatter.** `argument-hint` was dropped (cosmetic, not allowed by the contract), so
-  `SKILL.md` digests changed. `disable-model-invocation: true` is kept.
-- **Forge widened.** 0.6.0 has no `issues:*`/`pulls:*` split, so `issues:write` became
-  `forge: { access: [read, write] }`, which also covers pull requests: setup-matt-pocock-skills,
-  to-spec, to-tickets, wayfinder, triage. Each manifest's `rationale` says what the skill
-  actually does.
-- **Git widened.** `branch` and `commit` collapsed into `local`, which also covers reset, rebase
-  and amend: triage, scaffold-exercises, implement, setup-pre-commit, prototype, wayfinder.
-  `rationale` says what the skill actually does.
-- **New write grant.** improve-codebase-architecture gained
-  `$TEMP_DIR/architecture-review-*.html`: its instructions write that report, but the 0.5.0
-  manifest lacked a grant for it.
-- **Dropped commands.** `open`/`xdg-open` (improve-codebase-architecture, teach), `echo $TMPDIR`
-  (handoff) and `cat` (claude-handoff) are gone: starting programs outside the run is not a
-  command in 0.6.0 (use `show`), the harness provides `$TEMP_DIR`, and reading files needs no
-  command.
 
 Skills keep their upstream license; each entry carries the upstream `LICENSE`, and `source` in
 the `hardened:` frontmatter records where it came from (repository, path, commit). The repository's AGPL-3.0-or-later covers the tooling and contract, not these files.

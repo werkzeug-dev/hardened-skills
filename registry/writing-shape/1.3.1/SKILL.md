@@ -3,7 +3,7 @@ name: writing-shape
 description: "Writing, exploit: shape raw material into an article, paragraph by paragraph."
 disable-model-invocation: true
 hardened:
-  version: "0.6.0"
+  version: "0.1.0"
   context: "conversation"
   source:
     repo: "https://github.com/mattpocock/skills"

@@ -1,4 +1,4 @@
-# Conformance suite for contract 0.6.0 (draft)
+# Conformance suite for contract 0.1.0 (draft)
 
 Language-neutral test data for harnesses and validators. Every file is JSON; manifests are embedded
 as YAML text so parsing rules can be tested too.

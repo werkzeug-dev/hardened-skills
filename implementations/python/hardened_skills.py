@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Independent, read-only Hardened Skills 0.6.0 checker. No execution or publisher verification."""
+"""Independent, read-only Hardened Skills 0.1.0 checker. No execution or publisher verification."""
 import argparse
 import fnmatch
 import hashlib
@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 import yaml
 from jsonschema import Draft202012Validator
 
-SPEC = Path(__file__).resolve().parents[2] / "contract/0.6.0"
+SPEC = Path(__file__).resolve().parents[2] / "contract/0.1.0"
 SUITE = SPEC / "conformance"
 
 

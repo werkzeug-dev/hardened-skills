@@ -1,6 +1,6 @@
 # 0003 · Licensing for independent implementations
 
-Implemented in the 0.6.0 draft by project owner direction. The [license map](../LICENSE)
+Implemented in the 0.1.0 draft by project owner direction. The [license map](../LICENSE)
 defines the scope of each license. This decision covers the current repository and future
 contributions under these terms. It leaves previously distributed copies under their original terms.
 

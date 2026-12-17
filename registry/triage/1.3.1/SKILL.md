@@ -3,7 +3,7 @@ name: triage
 description: Move issues and external PRs through a state machine of triage roles, categorise, verify, grill if needed, and write agent-ready briefs.
 disable-model-invocation: true
 hardened:
-  version: "0.6.0"
+  version: "0.1.0"
   asks: true
   source:
     repo: "https://github.com/mattpocock/skills"

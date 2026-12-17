@@ -2,7 +2,7 @@
 name: scaffold-exercises
 description: Create exercise directory structures with sections, problems, solutions, and explainers that pass linting. Use when user wants to scaffold exercises, create exercise stubs, or set up a new course section.
 hardened:
-  version: "0.6.0"
+  version: "0.1.0"
   source:
     repo: "https://github.com/mattpocock/skills"
     path: "skills/misc/scaffold-exercises"

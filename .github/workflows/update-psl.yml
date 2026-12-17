@@ -26,7 +26,7 @@ jobs:
             exit 0
           fi
           uv run --locked python implementations/python/check.py
-          cargo test --locked -p amboss-core --test contract_060
+          cargo test --locked -p amboss-core --test contract_010
           echo "changed=true" >> "$GITHUB_OUTPUT"
       - name: Prepare a review branch
         if: steps.refresh.outputs.changed == 'true'

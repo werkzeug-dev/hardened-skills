@@ -1,6 +1,6 @@
 # 0001 · Modular conformance
 
-Draft for a future version. The current [two layers](../contract/0.6.0/conformance/README.md#claiming-conformance)
+Draft for a future version. The current [two layers](../contract/0.1.0/conformance/README.md#claiming-conformance)
 remain in force.
 
 A registry should be able to check content without claiming execution support.

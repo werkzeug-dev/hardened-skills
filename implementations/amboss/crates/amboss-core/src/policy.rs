@@ -40,13 +40,13 @@ fn blocked_wildcard(host: &str) -> bool {
 }
 
 const FORBIDDEN_LIST: &str =
-    include_str!("../../../../../contract/0.6.0/conformance/lists/forbidden.json");
+    include_str!("../../../../../contract/0.1.0/conformance/lists/forbidden.json");
 const REVIEW_LIST: &str =
-    include_str!("../../../../../contract/0.6.0/conformance/lists/review-highlight.json");
+    include_str!("../../../../../contract/0.1.0/conformance/lists/review-highlight.json");
 const LOCAL_PORTS_LIST: &str =
-    include_str!("../../../../../contract/0.6.0/conformance/lists/local-ports.json");
+    include_str!("../../../../../contract/0.1.0/conformance/lists/local-ports.json");
 const CODE_LIST: &str =
-    include_str!("../../../../../contract/0.6.0/conformance/lists/code-extensions.json");
+    include_str!("../../../../../contract/0.1.0/conformance/lists/code-extensions.json");
 
 /// Only restricts activation, so a hardened skill may keep it (value `true`).
 const DISABLE_MODEL_INVOCATION: &str = "disable-model-invocation";
@@ -731,7 +731,7 @@ mod tests {
 
     fn base() -> Value {
         json!({
-            "version": "0.6.0",
+            "version": "0.1.0",
             "capabilities": {},
             "files": { "SKILL.md": "sha256:0000000000000000000000000000000000000000000000000000000000000000" },
             "hardened-by": { "tool": "manual" }
@@ -841,7 +841,7 @@ mod tests {
         fs::write(dir.join(skill::SKILL_MD), &plain).unwrap();
         let files = serde_json::to_string(&skill::digests(dir).unwrap()).unwrap();
         let manifest = format!(
-            "version: \"0.6.0\"\ncapabilities: {caps}\nfiles: {files}\nhardened-by: {{ tool: \"t\" }}\n"
+            "version: \"0.1.0\"\ncapabilities: {caps}\nfiles: {files}\nhardened-by: {{ tool: \"t\" }}\n"
         );
         fs::write(
             dir.join(skill::SKILL_MD),

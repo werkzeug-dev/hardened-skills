@@ -3,7 +3,7 @@ name: to-spec
 description: "Turn the current conversation into a spec and publish it to the project issue tracker: no interview, just synthesis of what you've already discussed."
 disable-model-invocation: true
 hardened:
-  version: "0.6.0"
+  version: "0.1.0"
   context: "conversation"
   source:
     repo: "https://github.com/mattpocock/skills"

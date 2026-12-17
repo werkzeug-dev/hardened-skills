@@ -2,7 +2,7 @@
 name: research
 description: Investigate a question against high-trust primary sources and capture the findings as a Markdown file in the repo. Use when the user wants a topic researched, docs or API facts gathered, or reading legwork delegated to a background agent.
 hardened:
-  version: "0.6.0"
+  version: "0.1.0"
   source:
     repo: "https://github.com/mattpocock/skills"
     path: "skills/engineering/research"

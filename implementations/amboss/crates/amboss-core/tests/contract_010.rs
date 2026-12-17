@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! amboss-core against the manifest layer of the 0.6.0 conformance suite.
+//! amboss-core against the manifest layer of the 0.1.0 conformance suite.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -8,7 +8,7 @@ use amboss_core::{command, consent, glob, policy, skill};
 use serde_json::{Value, json};
 
 fn contract() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../contract/0.6.0")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../contract/0.1.0")
 }
 
 fn load(rel: &str) -> Value {
@@ -65,7 +65,7 @@ fn values() {
     for case in section("conformance/values.json", "cases") {
         let value = case["value"].clone();
         let mut manifest = json!({
-            "version": "0.6.0",
+            "version": "0.1.0",
             "capabilities": {},
             "files": { "SKILL.md": format!("sha256:{}", "0".repeat(64)) },
             "hardened-by": { "tool": "test" },
@@ -154,7 +154,7 @@ fn consent_changes() {
         for side in ["before", "after"] {
             let r = &case[side];
             let manifest = json!({
-                "version": "0.6.0",
+                "version": "0.1.0",
                 "context": r["context"],
                 "activation": r["activation"],
                 "asks": r["asks"],

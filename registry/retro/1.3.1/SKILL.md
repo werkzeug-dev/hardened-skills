@@ -3,7 +3,7 @@ name: retro
 description: "Conduct a retrospective on a coding session."
 disable-model-invocation: true
 hardened:
-  version: "0.6.0"
+  version: "0.1.0"
   context: "conversation"
   source:
     repo: "https://github.com/mattpocock/skills"

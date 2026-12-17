@@ -11,7 +11,7 @@ Describe the user impact, current rule and alternatives.
 Supply exact requirements. Identify mandatory and optional behaviour, failure conditions
 and interactions with existing modules.
 
-## Security and migration
+## Security and compatibility
 
 List changes to authority, consent, data exposure and compatibility. Explain downgrade behaviour.
 

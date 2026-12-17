@@ -1,6 +1,6 @@
 # amboss · Hardened Skills reference implementation
 
-[Specification](../../contract/README.md) · [Conformance tests](../../contract/0.6.0/conformance/README.md)
+[Specification](../../contract/README.md) · [Conformance tests](../../contract/0.1.0/conformance/README.md)
 
 Run the commands from the repository root.
 
@@ -40,7 +40,7 @@ For example, the following skill can read repository files and communicate with 
 name: research
 description: Investigate a question against high-trust primary sources …
 hardened:
-  version: "0.6.0"
+  version: "0.1.0"
   capabilities:
     read: ["$REPO_ROOT/**"]
     write: ["$REPO_ROOT/**/*.md"]
@@ -57,10 +57,9 @@ Harnesses that read skills ignore unknown frontmatter keys, so a hardened skill 
 skills do; upload surfaces that check keys need the block removed first
 ([uploading](#uploading-to-claudeai-or-the-skills-api)).
 
-amboss implements contract 0.6.0 (draft). See [contract/0.6.0](../../contract/0.6.0/README.md), its
-[JSON Schema](../../contract/0.6.0/hardened-skill.schema.json) and
-[conformance suite](../../contract/0.6.0/conformance/README.md); older versions stay in `contract/` for
-reference. amboss checks wildcard hosts against the embedded Public Suffix List. It refuses to run what it has no machinery for
+amboss implements contract 0.1.0 (draft). See [contract/0.1.0](../../contract/0.1.0/README.md), its
+[JSON Schema](../../contract/0.1.0/hardened-skill.schema.json) and
+[conformance suite](../../contract/0.1.0/conformance/README.md). amboss checks wildcard hosts against the embedded Public Suffix List. It refuses to run what it has no machinery for
 yet, rather than run it halfway: `tools` packages (no sandboxed installer), `run: scripts`,
 `browser`, `*.` and `{label}` hosts (no wildcard enforcement or binding prompt), and services routed
 over `http` or to MCP URLs and `~~` categories, or with accounts or credentials (no broker for them).

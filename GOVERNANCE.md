@@ -26,8 +26,8 @@ A change to required behaviour always uses the proposal process. Follow the
 ## Versions
 
 The version in a manifest selects its rules. A published version is immutable. A change that
-existing skills or hosts cannot satisfy requires a new version directory, schema identifier,
-migration notes and tests for both versions. Old versions stay available. Tag releases as
+existing skills or hosts cannot satisfy requires a new version directory, schema identifier
+and tests for both versions. Old versions stay available. Tag releases as
 `hardened-skills-vX.Y.Z`. Version amboss independently. A passing implementation test cannot amend the text.
 
 ## Release criteria

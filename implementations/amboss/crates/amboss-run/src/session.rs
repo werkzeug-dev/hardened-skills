@@ -483,7 +483,7 @@ to {id}"
 }
 
 /// For a file directly in the OS temp directory that a `$TEMP_DIR` write pattern names, the same
-/// name in `$TEMP_DIR` (skills say `$TMPDIR`; 0.6.0's `$TEMP_DIR` is a private directory in it).
+/// name in `$TEMP_DIR` (skills say `$TMPDIR`; 0.1.0's `$TEMP_DIR` is a private directory in it).
 fn temp_hint(s: &Settings, path: &Path) -> Option<PathBuf> {
     let abs = normal(&s.roots.work_dir.join(path));
     let name = abs.file_name()?.to_string_lossy().into_owned();
