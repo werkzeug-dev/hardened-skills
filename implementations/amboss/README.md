@@ -60,9 +60,9 @@ skills do; upload surfaces that check keys need the block removed first
 amboss implements contract 0.6.0 (draft). See [contract/0.6.0](../../contract/0.6.0/README.md), its
 [JSON Schema](../../contract/0.6.0/hardened-skill.schema.json) and
 [conformance suite](../../contract/0.6.0/conformance/README.md); older versions stay in `contract/` for
-reference. amboss validates every 0.6.0 manifest, but refuses to run what it has no machinery for
+reference. amboss checks wildcard hosts against the embedded Public Suffix List. It refuses to run what it has no machinery for
 yet, rather than run it halfway: `tools` packages (no sandboxed installer), `run: scripts`,
-`browser`, `*.` and `{label}` hosts (no Public Suffix List, no binding prompt), and services routed
+`browser`, `*.` and `{label}` hosts (no wildcard enforcement or binding prompt), and services routed
 over `http` or to MCP URLs and `~~` categories, or with accounts or credentials (no broker for them).
 `via: cli` is refused by the contract itself until vendor profiles exist. `localhost` is not granted:
 Seatbelt cannot limit it to servers the run starts.

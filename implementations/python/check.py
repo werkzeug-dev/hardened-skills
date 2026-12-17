@@ -37,7 +37,6 @@ def directory(case):
 def vectors():
     SCHEMA.check_schema(SCHEMA.schema)
     passed = {}
-    skipped = []
     for case in cases("manifests"):
         verdict(lambda: validate(parse(case["manifest"]), "self"), case)
     passed["manifests"] = len(cases("manifests"))
@@ -45,9 +44,6 @@ def vectors():
         verdict(lambda: directory(case), case)
     passed["directories"] = len(cases("directories"))
     for case in cases("values"):
-        if case.get("needs") == "public-suffix-list":
-            skipped.append(case["value"])
-            continue
         m = {"version": "0.6.0", "capabilities": {}, "files": {"SKILL.md": "sha256:" + "0"*64},
              "hardened-by": {"tool": "test"}}
         if case["kind"] == "skill":
@@ -55,14 +51,14 @@ def vectors():
         else:
             m["capabilities"][case["kind"]] = [case["value"]]
         verdict(lambda: validate(m, "self"), case)
-    passed["values"] = len(cases("values")) - len(skipped)
+    passed["values"] = len(cases("values"))
     for case in cases("paths", "forbidden"):
         require(target(case["path"]) == case["target"], str(case))
     passed["forbidden"] = len(cases("paths", "forbidden"))
     for case in cases("risk-classes"):
         require(risk(case) == case["class"], str(case))
     passed["risk-classes"] = len(cases("risk-classes"))
-    return {"passed": passed, "skipped_public_suffix": skipped}
+    return {"passed": passed, "skipped_public_suffix": []}
 
 
 def compare(report):

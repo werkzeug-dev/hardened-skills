@@ -26,6 +26,10 @@ Identify changes when sharing an adaptation.
 
 Third-party material
 
+implementations/public_suffix_list.dat is an ASCII index derived from the
+Public Suffix List (https://publicsuffix.org/list/). It retains the Mozilla
+Public License 2.0 (MPL-2.0). See https://mozilla.org/MPL/2.0/.
+
 Skills under registry/<skill>/<version>/ retain their upstream licenses.
 See the license file in each skill directory. Other third-party material
 retains its own terms. Neither project license replaces those terms.

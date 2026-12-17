@@ -63,11 +63,6 @@ fn manifests() {
 #[test]
 fn values() {
     for case in section("conformance/values.json", "cases") {
-        if case["needs"] == "public-suffix-list" {
-            // ponytail: amboss does not bundle the Public Suffix List; amboss-run refuses every
-            // `*.` host at run time instead. Check these when it does.
-            continue;
-        }
         let value = case["value"].clone();
         let mut manifest = json!({
             "version": "0.6.0",

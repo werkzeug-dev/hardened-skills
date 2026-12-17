@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Update Public Suffix List
+on:
+  schedule:
+    - cron: '27 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Refresh and test the snapshot
+        id: refresh
+        run: |
+          uv run --locked python tools/update_psl.py
+          if git diff --quiet -- implementations/public_suffix_list.dat; then
+            exit 0
+          fi
+          uv run --locked python implementations/python/check.py
+          cargo test --locked -p amboss-core --test contract_060
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+      - name: Prepare a review branch
+        if: steps.refresh.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          branch=codex/update-psl
+          gh auth setup-git
+          echo "[Review snapshot]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/main...$branch?expand=1)" >> "$GITHUB_STEP_SUMMARY"
+          existing=$(git ls-remote --heads origin "refs/heads/$branch")
+          if [[ -n "$existing" ]]; then
+            echo "::warning::Review branch exists. Merge or close the update and delete the branch."
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add implementations/public_suffix_list.dat
+          git diff --cached --check
+          git commit -m 'chore: refresh the public suffix list' -m 'Keep offline wildcard validation in sync with upstream suffix registrations.'
+          git push origin "HEAD:refs/heads/$branch"

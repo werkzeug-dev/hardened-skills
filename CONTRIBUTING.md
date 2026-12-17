@@ -26,6 +26,25 @@ The build writes a standalone test archive and
 `SHA256SUMS` in `dist/`. The archive contains the draft, schema, suite, example, test driver,
 license map and both license texts. A local build does not publish a release.
 
+## Refresh the Public Suffix List
+
+Both readers use [one offline index](implementations/public_suffix_list.dat).
+The header records the upstream version and commit. To rebuild the index, run
+`uv run --locked python tools/update_psl.py`. Supply a local copy of the
+[official list](https://publicsuffix.org/list/public_suffix_list.dat) as the
+last argument to reproduce a specific revision.
+
+The generator converts both sections to ASCII with IDNA. It adds each ancestor
+because a wildcard must not cover a suffix. The readers apply one-label wildcard
+rules and exceptions to the base name after removing the port. Validation
+requires no network access. Rebuild amboss to embed a changed index.
+
+[Update Public Suffix List](.github/workflows/update-psl.yml) runs each Monday
+and on manual request from `main`. It tests changes with both readers and
+pushes only to `codex/update-psl`. Use the link in the job summary to open a
+pull request. Review removed suffixes and new exceptions because they can
+permit more hosts. Delete the branch after review so the next update can run.
+
 ## Submit results
 
 Identify the implementation version, operating system, specification version and exact suite

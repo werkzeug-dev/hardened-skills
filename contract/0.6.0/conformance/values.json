@@ -490,6 +490,71 @@
       "value": "*.blogspot.com",
       "valid": false,
       "needs": "public-suffix-list"
+    },
+    {
+      "kind": "network",
+      "value": "*.github.io\n",
+      "valid": false
+    },
+    {
+      "kind": "network",
+      "value": "*.co.uk:8443",
+      "valid": false,
+      "needs": "public-suffix-list"
+    },
+    {
+      "kind": "network",
+      "value": "*.amazonaws.com",
+      "valid": false,
+      "needs": "public-suffix-list"
+    },
+    {
+      "kind": "network",
+      "value": "*.xn--55qx5d.cn",
+      "valid": false,
+      "needs": "public-suffix-list"
+    },
+    {
+      "kind": "network",
+      "value": "*.test.ck",
+      "valid": false,
+      "needs": "public-suffix-list"
+    },
+    {
+      "kind": "network",
+      "value": "*.www.ck",
+      "valid": true,
+      "needs": "public-suffix-list"
+    },
+    {
+      "kind": "network",
+      "value": "*.site.test.ck",
+      "valid": true,
+      "needs": "public-suffix-list"
+    },
+    {
+      "kind": "network",
+      "value": "*.user.github.io:443",
+      "valid": true,
+      "needs": "public-suffix-list"
+    },
+    {
+      "kind": "network",
+      "value": "*.notgithub.io",
+      "valid": true,
+      "needs": "public-suffix-list"
+    },
+    {
+      "kind": "network",
+      "value": "github.io",
+      "valid": true,
+      "needs": "public-suffix-list"
+    },
+    {
+      "kind": "network",
+      "value": "{tenant}.github.io",
+      "valid": true,
+      "needs": "public-suffix-list"
     }
   ]
 }

@@ -7,7 +7,7 @@ Neither has independent certification.
 | Check | [amboss](amboss/README.md) | [Python](python/README.md) |
 |---|---|---|
 | Manifest and directory cases | Tested | Tested |
-| Single values | Three public suffix cases skipped | Same three skipped |
+| Single values | Tested, including public suffixes | Tested, including public suffixes |
 | Forbidden targets and risk classes | Tested | Tested |
 | Glob and path resolution | Tested | Outside scope |
 | Command matching and consent | Tested | Outside scope |

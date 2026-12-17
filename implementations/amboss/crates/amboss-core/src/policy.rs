@@ -18,6 +18,27 @@ static VALIDATOR: LazyLock<jsonschema::Validator> = LazyLock::new(|| {
     jsonschema::validator_for(&schema).expect("embedded schema is valid")
 });
 
+// The offline index includes ancestors of PSL entries. A PSL wildcard
+// covers one label only, unless the complete name is an exception.
+static SUFFIXES: LazyLock<BTreeSet<&str>> = LazyLock::new(|| {
+    include_str!("../../../../public_suffix_list.dat")
+        .lines()
+        .filter(|line| !line.starts_with("//"))
+        .collect()
+});
+
+fn blocked_wildcard(host: &str) -> bool {
+    let Some(rest) = host.strip_prefix("*.") else {
+        return false;
+    };
+    let base = rest.split_once(':').map_or(rest, |(name, _)| name);
+    SUFFIXES.contains(base)
+        || base.split_once('.').is_some_and(|(_, parent)| {
+            SUFFIXES.contains(format!("*.{parent}").as_str())
+                && !SUFFIXES.contains(format!("!{base}").as_str())
+        })
+}
+
 const FORBIDDEN_LIST: &str =
     include_str!("../../../../../contract/0.6.0/conformance/lists/forbidden.json");
 const REVIEW_LIST: &str =
@@ -334,6 +355,15 @@ pub fn check_manifest(manifest: &Value, name: Option<&str>) -> Vec<String> {
         return errors;
     }
     let caps = &manifest["capabilities"];
+    for host in strings(&caps["network"]) {
+        if host.contains('\n') {
+            errors.push("network: newline in host".into());
+        } else if blocked_wildcard(&host) {
+            errors.push(format!(
+                "network: {host}: wildcard on or above a public suffix"
+            ));
+        }
+    }
     for field in ["read", "write"] {
         for path in strings(&caps[field]) {
             match (target_path(&path), field) {
@@ -622,8 +652,7 @@ pub fn unsupported(caps: &Value) -> Vec<String> {
     for host in strings(&caps["network"]) {
         if host.starts_with("*.") {
             why.push(format!(
-                "network {host}: amboss does not bundle the Public Suffix List, so it cannot \
-check wildcard hosts"
+                "network {host}: amboss does not enforce wildcard hosts at runtime"
             ));
         } else if host.starts_with('{') {
             why.push(format!(

@@ -88,6 +88,20 @@ def target(path):
     return "read-only" if readonly else None
 
 
+INDEX = Path(__file__).resolve().parents[1] / "public_suffix_list.dat"
+SUFFIXES = frozenset(
+    line for line in INDEX.read_text(encoding="ascii").splitlines() if not line.startswith("//")
+)
+
+
+def blocked_wildcard(host):
+    if not host.startswith("*."):
+        return False
+    base = host[2:].partition(":")[0]
+    parent = base.partition(".")[2]
+    return base in SUFFIXES or ("*." + parent in SUFFIXES and "!" + base not in SUFFIXES)
+
+
 def validate(m, name):
     error = next(SCHEMA.iter_errors(m), None)
     if error:
@@ -96,6 +110,10 @@ def validate(m, name):
     require(all(unicodedata.is_normalized("NFC", p) for p in m["files"]), "non-NFC name")
     require(len({p.casefold() for p in m["files"]}) == len(m["files"]), "file collision")
     require(all(s.split("@")[0] != name for s in m.get("skills", [])), "self reference")
+    for host in caps.get("network", []):
+        # Python's regex end anchor also matches before a final newline.
+        require("\n" not in host, "network: newline in host")
+        require(not blocked_wildcard(host), f"network: {host}: wildcard on or above a public suffix")
     for grant in ("read", "write"):
         for path in caps.get(grant, []):
             kind = target(path)
