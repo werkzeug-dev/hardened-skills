@@ -182,3 +182,28 @@ fn consent_changes() {
         assert_eq!(got, case["expect"].as_str().unwrap(), "{}", case["id"]);
     }
 }
+
+#[test]
+fn directories() {
+    for case in section("conformance/directories.json", "cases") {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        fs::write(dir.join("SKILL.md"), case["skill"].as_str().unwrap()).unwrap();
+        if let Some(extra) = case["extra"].as_str() {
+            fs::write(dir.join("extra.txt"), extra).unwrap();
+        }
+        let result = policy::check_dir(dir);
+        assert_eq!(
+            result.as_ref().is_ok_and(Vec::is_empty),
+            case["valid"].as_bool().unwrap(),
+            "{}: {result:?}",
+            case["id"]
+        );
+        if case["valid"] == true {
+            assert_eq!(
+                skill::manifest_digest(dir).unwrap(),
+                case["manifest_digest"]
+            );
+        }
+    }
+}
