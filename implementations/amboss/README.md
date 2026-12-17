@@ -59,8 +59,8 @@ skills do; upload surfaces that check keys need the block removed first
 
 amboss implements contract 0.1.0 (draft). See [contract/0.1.0](../../contract/0.1.0/README.md), its
 [JSON Schema](../../contract/0.1.0/hardened-skill.schema.json) and
-[conformance suite](../../contract/0.1.0/conformance/README.md). amboss checks wildcard hosts against the embedded Public Suffix List. It refuses to run what it has no machinery for
-yet, rather than run it halfway: `tools` packages (no sandboxed installer), `run: scripts`,
+[conformance suite](../../contract/0.1.0/conformance/README.md). amboss checks wildcard hosts
+against the embedded Public Suffix List. It refuses to run what it has no machinery for yet, rather than run it halfway: `tools` packages (no sandboxed installer), `run: scripts`,
 `browser`, `*.` and `{label}` hosts (no wildcard enforcement or binding prompt), and services routed
 over `http` or to MCP URLs and `~~` categories, or with accounts or credentials (no broker for them).
 `via: cli` is refused by the contract itself until vendor profiles exist. `localhost` is not granted:

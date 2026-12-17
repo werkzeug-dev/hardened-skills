@@ -11,7 +11,8 @@ Every entry must validate against [contract/0.1.0](../contract/0.1.0/README.md) 
 digests (`cargo test --test registry`).
 
 Skills keep their upstream license; each entry carries the upstream `LICENSE`, and `source` in
-the `hardened:` frontmatter records where it came from (repository, path, commit). The repository's AGPL-3.0-or-later covers the tooling and contract, not these files.
+the `hardened:` frontmatter records where it came from (repository, path, commit). The
+project licenses ([Apache-2.0 and CC BY 4.0](../LICENSE)) do not cover these files.
 
 | Skill | Version | Upstream | License | Hardened by |
 |---|---|---|---|---|

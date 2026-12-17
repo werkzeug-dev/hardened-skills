@@ -69,7 +69,6 @@ Keep generated files and temporary environments out of Git.
 - Use `feat`, `fix`, `docs`, `refactor`, `test`, `build`, `ci`, `chore` or `perf`.
   Start the summary with a lower-case imperative verb. Limit the subject to
   72 characters and omit the final period. Explain the reason in the body.
-- For incompatible changes, add `!` before the colon and a `BREAKING CHANGE:`
-  footer. A runtime API change and a manifest
-  format change have separate versioning requirements.
+- For incompatible changes, add `!` before the colon and a `BREAKING CHANGE:` footer.
+  A runtime API change and a manifest format change have separate versioning requirements.
 - Commit or push only when requested. A commit request does not authorize a push.
