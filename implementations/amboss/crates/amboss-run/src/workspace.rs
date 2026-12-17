@@ -2,7 +2,7 @@
 //! The skill's view of the project: a copy-on-write clone that holds only what it may read,
 //! and the changes it made, found by comparing the clone with the original afterwards.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -305,7 +305,7 @@ pub struct Workspace {
     /// Working directory inside the clone (mirrors `$WORK_DIR`).
     pub cwd: PathBuf,
     /// Files visible to the skill at start, relative to `root`.
-    pub baseline: BTreeSet<String>,
+    pub baseline: BTreeMap<String, Fingerprint>,
     /// Whether the clone carries the git directory.
     pub git: bool,
     /// Files and directories removed from the clone (secrets, outside `read`).
@@ -341,7 +341,7 @@ capabilities cannot be confined. Run the skill from the main worktree.",
         ),
         origin,
         root,
-        baseline: BTreeSet::new(),
+        baseline: BTreeMap::new(),
         git: grants.uses_git(),
         hidden: 0,
     };
@@ -377,7 +377,10 @@ fn prune(
         } else if meta.is_dir() {
             prune(&path, &rel, grants, everything, ws)?;
         } else if everything || grants.visible(&rel) {
-            ws.baseline.insert(rel);
+            ws.baseline.insert(
+                rel,
+                fingerprint(&path)?.context("file disappeared during preparation")?,
+            );
         } else {
             remove(&path, &meta)?;
             ws.hidden += 1;
@@ -436,7 +439,9 @@ pub fn temp_changes(roots: &Roots, grants: &Grants, run_tmp: &Path) -> Result<Ve
         if !grants.temp_write.iter().any(|p| glob::matches(p, &name)) {
             continue;
         }
-        if !roots.temp.join(&name).exists() {
+        if fs::symlink_metadata(roots.temp.join(&name))
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+        {
             changes.push(Change {
                 rel: name,
                 kind: Kind::Added,
@@ -500,26 +505,25 @@ pub struct Change {
     pub kind: Kind,
 }
 
-/// Every difference between the clone and the original, ignoring hidden files.
+/// Differences from the initial private copy. Concurrent user edits are separate.
 pub fn diff(ws: &Workspace) -> Result<Vec<Change>> {
     let mut now = BTreeSet::new();
     collect(&ws.root, "", &mut now)?;
     let mut changes = Vec::new();
     for rel in &now {
-        let theirs = ws.origin.join(rel);
-        if fs::symlink_metadata(&theirs).is_err() {
+        let before = ws.baseline.get(rel);
+        if before != fingerprint(&ws.root.join(rel))?.as_ref() {
             changes.push(Change {
                 rel: rel.clone(),
-                kind: Kind::Added,
-            });
-        } else if !same(&ws.root.join(rel), &theirs)? {
-            changes.push(Change {
-                rel: rel.clone(),
-                kind: Kind::Modified,
+                kind: if before.is_none() {
+                    Kind::Added
+                } else {
+                    Kind::Modified
+                },
             });
         }
     }
-    for rel in ws.baseline.difference(&now) {
+    for rel in ws.baseline.keys().filter(|rel| !now.contains(*rel)) {
         changes.push(Change {
             rel: rel.clone(),
             kind: Kind::Deleted,
@@ -550,18 +554,41 @@ fn collect(dir: &Path, prefix: &str, out: &mut BTreeSet<String>) -> Result<()> {
     Ok(())
 }
 
-fn same(a: &Path, b: &Path) -> Result<bool> {
-    let (ma, mb) = (fs::symlink_metadata(a)?, fs::symlink_metadata(b)?);
-    if ma.is_symlink() || mb.is_symlink() {
-        return Ok(ma.is_symlink() && mb.is_symlink() && fs::read_link(a)? == fs::read_link(b)?);
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Fingerprint {
+    Link(PathBuf),
+    File { mode: u32, digest: [u8; 32] },
+}
+
+/// Compare contents and mode without following the final symlink or trusting timestamps.
+pub(crate) fn fingerprint(path: &Path) -> Result<Option<Fingerprint>> {
+    use sha2::{Digest, Sha256};
+    use std::os::unix::fs::PermissionsExt;
+    let meta = match fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
+    if meta.is_symlink() {
+        return Ok(Some(Fingerprint::Link(fs::read_link(path)?)));
     }
-    if mb.is_dir() || ma.len() != mb.len() {
-        return Ok(false);
+    if !meta.is_file() {
+        bail!("unsupported file type at {}", path.display());
     }
-    if ma.modified()? == mb.modified()? {
-        return Ok(true);
+    let mut hash = Sha256::new();
+    let mut file = fs::File::open(path)?;
+    let mut buffer = [0; 16384];
+    loop {
+        let n = std::io::Read::read(&mut file, &mut buffer)?;
+        if n == 0 {
+            break;
+        }
+        hash.update(&buffer[..n]);
     }
-    Ok(fs::read(a)? == fs::read(b)?)
+    Ok(Some(Fingerprint::File {
+        mode: meta.permissions().mode(),
+        digest: hash.finalize().into(),
+    }))
 }
 
 #[cfg(test)]
@@ -599,7 +626,7 @@ mod tests {
         let grants = Grants::resolve(&caps, &roots(&dir)).unwrap();
         let ws = prepare(&roots(&dir), &grants, &dir.join("clone")).unwrap();
 
-        assert_eq!(ws.baseline.iter().collect::<Vec<_>>(), ["docs/GLOSSARY.md"]);
+        assert_eq!(ws.baseline.keys().collect::<Vec<_>>(), ["docs/GLOSSARY.md"]);
         assert_eq!(ws.hidden, 4, "src/main.rs, .env, .claude, .git");
         assert!(!ws.root.join(".env").exists());
 

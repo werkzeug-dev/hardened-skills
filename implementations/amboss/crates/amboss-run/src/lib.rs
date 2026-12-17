@@ -490,6 +490,11 @@ run; run it interactively, or let it proceed on assumptions it states"
             env,
         };
 
+        let original_branches = self
+            .grants
+            .has("git", "local")
+            .then(|| review::branches(&self.ws.root))
+            .transpose()?;
         let listener = UnixListener::bind(&cfg.broker)?;
         let shared = Arc::new(Shared {
             name: self.skill.name.clone(),
@@ -508,6 +513,7 @@ run; run it interactively, or let it proceed on assumptions it states"
         let handle =
             std::thread::spawn(move || broker(&listener, &broker_shared, mcp, &*ui, &stopped));
         Ok(Running {
+            original_branches,
             stop,
             launch: wrapped,
             servers,
@@ -534,6 +540,7 @@ struct Shared {
 /// A started run. The caller runs [`Self::launch`] and then calls [`Self::finish`].
 #[derive(Debug)]
 pub struct Running {
+    original_branches: Option<review::Branches>,
     /// The agent's launch, wrapped in the sandbox, in the private copy.
     pub launch: Launch,
     /// MCP servers to register with the agent, by name: `amboss` (outward actions, questions)
@@ -562,11 +569,28 @@ impl Running {
         drop(self.proxy);
         let Shared { ws, grants, .. } =
             Arc::try_unwrap(self.shared).expect("the broker has stopped");
+        if let Some(original) = self.original_branches
+            && original != review::branches(&ws.origin)?
+        {
+            bail!("project branches changed during the run. Prepare a new run.");
+        }
         let changes = workspace::diff(&ws)?;
         let mut review = review::build(&ws, &grants, changes)?;
         review.temp = workspace::temp_changes(&self.roots, &grants, &self.run_dir.join("tmp"))?;
         review.assumed = self.assumed;
+        let run_tmp = self.run_dir.join("tmp");
+        let snapshot = review::snapshot(&review, &ws, (&run_tmp, &self.roots.temp))?;
+        let diff = review::diffs(&review, &ws, &run_tmp, false)?
+            .lines()
+            .map(plain)
+            .collect::<Vec<_>>()
+            .join("\n");
+        if snapshot != review::snapshot(&review, &ws, (&run_tmp, &self.roots.temp))? {
+            bail!("patch changed while preparing the review");
+        }
         Ok(Finished {
+            snapshot,
+            diff,
             review,
             activity,
             ws,
@@ -581,6 +605,8 @@ impl Running {
 /// A finished run: one patch to review.
 #[derive(Debug)]
 pub struct Finished {
+    snapshot: review::Snapshot,
+    diff: String,
     review: review::Review,
     activity: String,
     ws: Workspace,
@@ -606,7 +632,18 @@ impl Finished {
     /// New commits and the diffs of the files that would be applied.
     #[must_use]
     pub fn diffs(&self, color: bool) -> String {
-        review::diffs(&self.review, &self.ws, color)
+        if color {
+            return self
+                .diff
+                .lines()
+                .map(|line| match line.as_bytes().first() {
+                    Some(b'+') => format!("\x1b[32m{line}\x1b[0m\n"),
+                    Some(b'-') => format!("\x1b[31m{line}\x1b[0m\n"),
+                    _ => format!("{line}\n"),
+                })
+                .collect();
+        }
+        self.diff.clone()
     }
 
     /// Apply the patch to the user's project.
@@ -616,6 +653,7 @@ impl Finished {
             &self.ws,
             &self.grants,
             (&self.run_dir.join("tmp"), &self.roots.temp),
+            &self.snapshot,
         )
     }
 
@@ -1921,7 +1959,7 @@ unverified)"
                 origin: p.clone(),
                 root: p.clone(),
                 cwd: p.clone(),
-                baseline: std::collections::BTreeSet::new(),
+                baseline: BTreeMap::new(),
                 git: false,
                 hidden: 0,
             },

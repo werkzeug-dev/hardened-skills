@@ -11,7 +11,7 @@ use std::process::Command;
 use amboss_core::{command, glob, policy};
 use anyhow::{Context, Result, bail};
 
-use crate::workspace::{Change, Grants, INSTALL_GLOBS, Kind, Workspace};
+use crate::workspace::{Change, Fingerprint, Grants, INSTALL_GLOBS, Kind, Workspace, fingerprint};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Why {
@@ -385,10 +385,8 @@ fn group(changes: &[Change], depth: usize) -> BTreeMap<String, usize> {
     out
 }
 
-/// `git diff` of every kept file the user will want to read (dependencies excluded), and the
-/// full diff of every new commit.
-#[must_use]
-pub fn diffs(review: &Review, ws: &Workspace, color: bool) -> String {
+/// Diff of every kept file, temporary output and new commit.
+pub fn diffs(review: &Review, ws: &Workspace, run_tmp: &Path, color: bool) -> Result<String> {
     let mut text_out = String::new();
     let color = if color {
         "--color=always"
@@ -397,79 +395,159 @@ pub fn diffs(review: &Review, ws: &Workspace, color: bool) -> String {
     };
     for b in review.applicable() {
         let range = format!("{}..{}", b.from, b.new);
-        if let Ok(log) = git(
+        let log = git(
             &ws.root,
             &[
                 "log",
                 "-p",
                 "--stat",
+                "--no-ext-diff",
+                "--no-textconv",
                 "--no-decorate",
                 "--diff-merges=first-parent",
                 color,
                 &range,
             ],
-        ) {
-            text_out.push_str(&log);
-            text_out.push('\n');
-        }
+        )?;
+        text_out.push_str(&log);
+        text_out.push('\n');
     }
-    let moved = review.applicable().next().is_some();
-    for (c, why) in &review.kept {
-        if *why == Why::Git || c.rel.contains("node_modules/") {
+    for (c, why, root) in review
+        .kept
+        .iter()
+        .map(|(c, why)| (c, *why, ws.root.as_path()))
+        .chain(review.temp.iter().map(|c| (c, Why::Write, run_tmp)))
+    {
+        if why == Why::Git {
             continue;
         }
-        // Committed and unchanged since: the commit diffs above already show it.
-        if moved
-            && git(&ws.root, &["status", "--porcelain", "--", &c.rel])
-                .is_ok_and(|s| s.trim().is_empty())
-        {
-            continue;
-        }
-        let (old, new) = (ws.origin.join(&c.rel), ws.root.join(&c.rel));
+        let (old, new) = (ws.origin.join(&c.rel), root.join(&c.rel));
         let null = Path::new("/dev/null");
         let (old, new) = match c.kind {
             Kind::Added => (null, new.as_path()),
             Kind::Deleted => (old.as_path(), null),
             Kind::Modified => (old.as_path(), new.as_path()),
         };
-        let Ok(out) = Command::new("git")
-            .args(["--no-pager", "diff", "--no-index", color, "--"])
+        let out = Command::new("git")
+            .args([
+                "--no-pager",
+                "diff",
+                "--no-index",
+                "--no-ext-diff",
+                "--no-textconv",
+                color,
+                "--",
+            ])
             .arg(old)
             .arg(new)
-            .output()
-        else {
-            continue;
-        };
-        // Show project paths, not the two temporary locations.
-        let text = String::from_utf8_lossy(&out.stdout);
-        let strip = |p: &Path| p.to_string_lossy().trim_start_matches('/').to_string();
-        let text = text
-            .replace(&strip(&ws.origin.join(&c.rel)), &c.rel)
-            .replace(&strip(&ws.root.join(&c.rel)), &c.rel);
-        text_out.push_str(&text);
+            .output()?;
+        if out.status.code() != Some(1) || out.stdout.is_empty() {
+            bail!("cannot produce a complete diff for {}", c.rel);
+        }
+        if root == run_tmp {
+            text_out.push_str("$TEMP_DIR\n");
+        }
+        text_out
+            .push_str(std::str::from_utf8(&out.stdout).context("cannot review non-UTF-8 diff")?);
     }
-    text_out
+    Ok(text_out)
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Branches {
+    heads: BTreeMap<String, String>,
+    current: Option<String>,
+}
+
+pub(crate) fn branches(repo: &Path) -> Result<Branches> {
+    Ok(Branches {
+        heads: heads(repo)?,
+        current: current_branch(repo),
+    })
+}
+
+/// Capture all reviewed inputs again before application. A destination must
+/// still match the original private copy, including when a file did not exist.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Snapshot {
+    files: BTreeMap<PathBuf, Option<Fingerprint>>,
+    branches: Vec<Branches>,
+}
+
+pub(crate) fn snapshot(review: &Review, ws: &Workspace, temp: (&Path, &Path)) -> Result<Snapshot> {
+    let mut files = BTreeMap::new();
+    for (c, _) in &review.kept {
+        let dst = ws.origin.join(&c.rel);
+        if fingerprint(&dst)?.as_ref() != ws.baseline.get(&c.rel) {
+            bail!("{} changed in the project. Prepare a new run.", c.rel);
+        }
+        let src = ws.root.join(&c.rel);
+        files.insert(src.clone(), fingerprint(&src)?);
+    }
+    for c in &review.temp {
+        if fingerprint(&temp.1.join(&c.rel))?.is_some() {
+            bail!("temporary destination already exists");
+        }
+        let src = temp.0.join(&c.rel);
+        files.insert(src.clone(), fingerprint(&src)?);
+    }
+    let mut branches = Vec::new();
+    if review.applicable().next().is_some() || review.switch_to.is_some() {
+        for repo in [&ws.origin, &ws.root] {
+            branches.push(self::branches(repo)?);
+        }
+        for b in review.applicable() {
+            if branches[0].heads.get(&b.branch) != b.old.as_ref()
+                || branches[1].heads.get(&b.branch) != Some(&b.new)
+            {
+                bail!("branch {} changed during review", b.branch);
+            }
+        }
+    }
+    Ok(Snapshot { files, branches })
+}
+
+fn stage_file(src: &Path, dir: &Path, approved: &Snapshot) -> Result<tempfile::NamedTempFile> {
+    let staged = tempfile::NamedTempFile::new_in(dir)?;
+    fs::copy(src, staged.path())?;
+    if fingerprint(staged.path())? != approved.files[src] {
+        bail!("staged file differs from reviewed file");
+    }
+    Ok(staged)
 }
 
 /// Apply the review to the user's project: branches first, then files.
-pub fn apply(review: &Review, ws: &Workspace, grants: &Grants, temp: (&Path, &Path)) -> Result<()> {
+pub(crate) fn apply(
+    review: &Review,
+    ws: &Workspace,
+    grants: &Grants,
+    temp: (&Path, &Path),
+    approved: &Snapshot,
+) -> Result<()> {
+    if *approved != snapshot(review, ws, temp)? {
+        bail!("patch changed after review. Prepare a new run.");
+    }
     let origin = &ws.origin;
     // Never write through a symlinked directory in the user's project to outside it.
     let project = origin.canonicalize()?;
     for (c, _) in review.kept.iter().filter(|(_, w)| *w != Why::Git) {
         let dst = origin.join(&c.rel);
         let existing = dst.ancestors().skip(1).find(|a| a.exists());
-        if !existing.is_some_and(|a| a.canonicalize().is_ok_and(|a| a.starts_with(&project))) {
+        if !existing.is_some_and(|dir| {
+            dir.canonicalize()
+                .is_ok_and(|real| real.starts_with(&project) && real == dir)
+        }) {
             bail!(
-                "{} lies behind a symlink leaving the project; nothing applied",
+                "{} lies behind a symlink or missing project directory. No changes applied",
                 c.rel
             );
         }
     }
     let (run_tmp, os_tmp) = temp;
     for c in &review.temp {
-        fs::copy(run_tmp.join(&c.rel), os_tmp.join(&c.rel))
-            .with_context(|| format!("copying {} to {}", c.rel, os_tmp.display()))?;
+        let src = run_tmp.join(&c.rel);
+        let staged = stage_file(&src, os_tmp, approved)?;
+        staged.persist_noclobber(os_tmp.join(&c.rel))?;
     }
     let clone = ws.root.to_string_lossy().into_owned();
     let mine = current_branch(origin);
@@ -519,14 +597,17 @@ pub fn apply(review: &Review, ws: &Workspace, grants: &Grants, temp: (&Path, &Pa
             Kind::Added | Kind::Modified => {
                 fs::create_dir_all(dst.parent().expect("file has a parent"))?;
                 let src = ws.root.join(&c.rel);
-                // A symlink already there is replaced, never written through.
-                if fs::symlink_metadata(&dst).is_ok_and(|m| m.is_symlink()) {
-                    fs::remove_file(&dst).with_context(|| format!("replacing {}", c.rel))?;
+                let parent = dst.parent().context("missing target directory")?;
+                if parent.canonicalize()? != parent {
+                    bail!("destination directory changed");
                 }
-                if fs::symlink_metadata(&src)?.is_symlink() {
-                    std::os::unix::fs::symlink(fs::read_link(&src)?, &dst)?;
+                if let Some(Fingerprint::Link(target)) = &approved.files[&src] {
+                    let staging = tempfile::tempdir_in(parent)?;
+                    let link = staging.path().join("link");
+                    std::os::unix::fs::symlink(target, &link)?;
+                    fs::rename(link, &dst)?;
                 } else {
-                    fs::copy(&src, &dst).with_context(|| format!("copying {}", c.rel))?;
+                    stage_file(&src, parent, approved)?.persist(&dst)?;
                 }
             }
         }
@@ -677,7 +758,7 @@ mod tests {
             origin: dir.join("proj"),
             root: dir.join("clone"),
             cwd: dir.join("clone"),
-            baseline: BTreeSet::new(),
+            baseline: BTreeMap::new(),
             git: false,
             hidden: 0,
         }
@@ -688,6 +769,23 @@ mod tests {
             rel: rel.into(),
             kind,
         }
+    }
+
+    #[test]
+    fn branch_changes_invalidate_review() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws = ws(tmp.path());
+        for repo in [&ws.origin, &ws.root] {
+            git(repo, &["init", "-q", "-b", "main"]).unwrap();
+        }
+        let review = Review {
+            switch_to: Some("topic".into()),
+            ..Review::default()
+        };
+        let capture = || snapshot(&review, &ws, (&ws.root, &ws.origin)).unwrap();
+        let initial = capture();
+        git(&ws.origin, &["symbolic-ref", "HEAD", "refs/heads/another"]).unwrap();
+        assert_ne!(initial, capture());
     }
 
     #[test]
@@ -727,10 +825,43 @@ mod tests {
     }
 
     #[test]
+    fn review_detects_changes_to_both_sides_and_includes_temp() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().canonicalize().unwrap();
+        let mut ws = ws(&dir);
+        let source = ws.root.join("file");
+        let target = ws.origin.join("file");
+        fs::write(&target, "old").unwrap();
+        ws.baseline.insert(
+            "file".into(),
+            crate::workspace::fingerprint(&target).unwrap().unwrap(),
+        );
+        fs::write(&source, "new").unwrap();
+        fs::write(ws.root.join("output"), "result").unwrap();
+        let review = Review {
+            kept: vec![(change("file", Kind::Modified), Why::Write)],
+            temp: vec![change("output", Kind::Added)],
+            ..Review::default()
+        };
+        let capture = || snapshot(&review, &ws, (&ws.root, &ws.origin));
+        let before = capture().unwrap();
+        assert!(
+            diffs(&review, &ws, &ws.root, false)
+                .unwrap()
+                .contains("+result")
+        );
+        fs::write(&source, "bad").unwrap();
+        assert_ne!(before, capture().unwrap());
+        assert!(stage_file(&source, &dir, &before).is_err());
+        fs::write(&target, "user edit").unwrap();
+        assert!(capture().is_err());
+    }
+
+    #[test]
     fn apply_never_writes_through_symlinks() {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().canonicalize().unwrap();
-        let ws = ws(&dir);
+        let mut ws = ws(&dir);
         let outside = dir.join("zshrc");
         fs::write(&outside, "mine").unwrap();
         std::os::unix::fs::symlink(&outside, ws.origin.join("notes.md")).unwrap();
@@ -740,7 +871,12 @@ mod tests {
             kept: vec![(change("notes.md", Kind::Modified), Why::Write)],
             ..Review::default()
         };
-        apply(&review, &ws, &g, (&dir, &dir)).unwrap();
+        ws.baseline.insert(
+            "notes.md".into(),
+            fingerprint(&ws.origin.join("notes.md")).unwrap().unwrap(),
+        );
+        let approved = snapshot(&review, &ws, (&dir, &dir)).unwrap();
+        apply(&review, &ws, &g, (&dir, &dir), &approved).unwrap();
         assert_eq!(fs::read_to_string(&outside).unwrap(), "mine");
         assert!(
             !fs::symlink_metadata(ws.origin.join("notes.md"))
@@ -753,7 +889,8 @@ mod tests {
         fs::create_dir_all(ws.root.join("docs")).unwrap();
         fs::write(ws.root.join("docs/x.md"), "evil").unwrap();
         review.kept = vec![(change("docs/x.md", Kind::Added), Why::Write)];
-        assert!(apply(&review, &ws, &g, (&dir, &dir)).is_err());
+        let approved = snapshot(&review, &ws, (&dir, &dir)).unwrap();
+        assert!(apply(&review, &ws, &g, (&dir, &dir), &approved).is_err());
         assert!(!dir.join("elsewhere/x.md").exists());
     }
 

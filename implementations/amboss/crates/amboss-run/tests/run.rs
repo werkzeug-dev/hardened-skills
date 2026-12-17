@@ -149,6 +149,13 @@ test -n \"$AMBOSS_GATE\" && echo 'PROBE gate env: yes' || echo 'PROBE gate env: 
         "dropped and listed: {summary}"
     );
     assert!(finished.diffs(false).contains("+fn new() {}"));
+    std::fs::write(project.join("src/new.rs"), "concurrent edit").unwrap();
+    assert!(finished.apply().is_err());
+    assert_eq!(
+        std::fs::read_to_string(project.join("src/new.rs")).unwrap(),
+        "concurrent edit"
+    );
+    std::fs::remove_file(project.join("src/new.rs")).unwrap();
     finished.apply().unwrap();
     assert!(project.join("src/new.rs").exists());
     assert!(!project.join("notes.txt").exists());
