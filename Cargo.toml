@@ -14,9 +14,9 @@ publish = false
 amboss-core = { path = "implementations/amboss/crates/amboss-core" }
 
 anyhow = "1.0.105"
-clap = { version = "4.5", features = ["derive"] }
-jsonschema = { version = "0.64.1", default-features = false }
-serde_json = { version = "1.0.154", features = ["preserve_order"] }
+clap = { version = "4.6.10", features = ["derive"] }
+jsonschema = { version = "0.66.1", default-features = false }
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
 sha2 = "0.11.3"
 tempfile = "3.27.0"
 yaml_serde = "0.10.7"
