@@ -1,0 +1,67 @@
+title: "[section] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this form to comment on the [specification draft](https://github.com/werkzeug-dev/hardened-skills/blob/main/contract/0.1.0/README.md).
+        One discussion per problem keeps the thread useful. The [open questions](https://github.com/werkzeug-dev/hardened-skills/discussions/categories/ideas) each have a discussion already: comment there instead of starting a new one.
+        A change to the text itself goes through a [proposal](https://github.com/werkzeug-dev/hardened-skills/blob/main/GOVERNANCE.md) once the discussion has settled.
+  - type: dropdown
+    id: section
+    attributes:
+      label: Section
+      description: Where in the draft does this belong?
+      options:
+        - Manifest, parsing and files
+        - Capabilities, tools and hosts
+        - Services, accounts and credentials
+        - Paths and forbidden targets
+        - Outward actions and confirmations
+        - Identity, integrity and signatures
+        - Consent
+        - Risk classes and policy
+        - Isolated profile and enforcement levels
+        - Conformance and test cases
+        - Versioning and governance
+        - Something the draft does not cover
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind
+      options:
+        - Something is wrong or unsafe
+        - Something is unclear
+        - A skill I know does not fit
+        - A host could not implement this
+        - Something is missing
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is the problem?
+      description: Quote the sentence you mean, or link the heading.
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: A concrete case
+      description: A skill, a manifest, a host or an attack that shows it. Link a public skill if you can.
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you change?
+      description: Optional. Wording, a field, a test case, or just the direction.
+  - type: dropdown
+    id: seat
+    attributes:
+      label: You look at this as
+      options:
+        - Skill author
+        - Host or agent tooling builder
+        - Security reviewer
+        - Team running agents
+        - Other

@@ -41,6 +41,7 @@ prove that the instructions are safe.
 | Integrate a host | [Threat model](SECURITY.md), [enforcement levels](contract/0.1.0/README.md#enforcement-levels) and [implementation status](implementations/README.md) |
 | Use the reference implementation | [amboss for Rust](implementations/amboss/README.md) |
 | Check interoperability | [Python checker](implementations/python/README.md) and [reproduction steps](CONTRIBUTING.md) |
+| Comment on the draft | [Discussions](https://github.com/werkzeug-dev/hardened-skills/discussions): open questions and comments in Ideas, questions in Q&A |
 | Propose a change | [Governance](GOVERNANCE.md) and [proposals](proposals/README.md) |
 
 ## Status

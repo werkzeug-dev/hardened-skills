@@ -1,0 +1,12 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For anything else about Hardened Skills. Comments on the draft itself work best in [Ideas](https://github.com/werkzeug-dev/hardened-skills/discussions/new?category=ideas), questions in [Q&A](https://github.com/werkzeug-dev/hardened-skills/discussions/new?category=q-a).
+        Do not post a vulnerability here: see the [security policy](https://github.com/werkzeug-dev/hardened-skills/blob/main/SECURITY.md).
+  - type: textarea
+    id: body
+    attributes:
+      label: Message
+    validations:
+      required: true

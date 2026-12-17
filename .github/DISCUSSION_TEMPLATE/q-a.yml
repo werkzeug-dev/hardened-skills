@@ -1,0 +1,18 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ask anything about reading or implementing the draft. If the answer shows the text is unclear, it becomes a change.
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+      description: Link the section of the [specification](https://github.com/werkzeug-dev/hardened-skills/blob/main/contract/0.1.0/README.md) or [implementer guide](https://github.com/werkzeug-dev/hardened-skills/blob/main/IMPLEMENTING.md) you were reading.
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: What you tried
+      description: Optional. A manifest, a command and its output.
+      render: text

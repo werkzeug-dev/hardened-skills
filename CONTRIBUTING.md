@@ -1,6 +1,7 @@
 # Contribute to Hardened Skills
 
-Use [governance](GOVERNANCE.md) for specification changes. For an implementation fix,
+Comment on the draft in [Discussions](https://github.com/werkzeug-dev/hardened-skills/discussions)
+first; each category has a form. Use [governance](GOVERNANCE.md) for specification changes. For an implementation fix,
 add a regression test in the affected implementation. Keep shared vectors independent
 of a language, a product and the local filesystem. Use fictitious accounts and test data.
 
