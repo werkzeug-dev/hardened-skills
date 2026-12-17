@@ -86,8 +86,16 @@ fn a_run_stays_in_its_copy_and_comes_back_as_a_patch() {
         shares_user_state: false,
         checks_tools: true,
     };
+    let unchecked = Agent {
+        checks_tools: false,
+        ..agent.clone()
+    };
+    assert!(Prepared::new(&skill, unchecked, opts.clone()).is_err());
     let prepared = Prepared::new(&skill, agent, opts).unwrap();
     assert!(prepared.summary().contains("probe"));
+    assert!(prepared.summary().contains("not isolated"));
+    assert_eq!(prepared.enforcement().len(), 11);
+    assert_eq!(prepared.enforcement()["I8"], "verified");
     assert!(prepared.instructions("look").contains("Task: look"));
     assert!(matches!(prepared.consent(), Change::Ask(_)));
     prepared.agree().unwrap();
@@ -194,7 +202,24 @@ fn a_conversation_skill_gets_a_session_gate_after_consent() {
     assert!(s.env().is_err(), "no consent yet");
     s.agree().unwrap();
     assert_eq!(s.consent(), Change::None);
+    let mut changed = opts();
+    changed.allow_commands = true;
+    let revised = Session::new(&skill, &agent, changed).unwrap();
+    assert!(matches!(revised.consent(), Change::Ask(_)));
+    assert!(revised.env().is_err());
     let env = s.env().unwrap();
     assert_eq!(env[0].0, amboss_run::gate::GATE_ENV);
     amboss_run::gate::Config::load(Path::new(&env[0].1)).unwrap();
+    let md = skill.join("SKILL.md");
+    let updated = std::fs::read_to_string(&md)
+        .unwrap()
+        .replace("  read:", "  network: [\"public\"]\n    read:");
+    std::fs::write(&md, updated).unwrap();
+    amboss_core::harden::pin(&skill).unwrap();
+    assert!(s.env().is_err());
+    let online = Session::new(&skill, &agent, opts()).unwrap();
+    assert!(online.agree().is_err());
+    assert!(online.env().is_err());
+    online.agree_with_disclosure().unwrap();
+    online.env().unwrap();
 }

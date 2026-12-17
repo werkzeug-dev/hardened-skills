@@ -66,12 +66,7 @@ this agent's tool calls are not checked"
             );
         }
         let mut roots = Roots::detect(&opts.project)?;
-        roots.skill_state = real(
-            &opts
-                .state_root
-                .join("skills")
-                .join(short_id(name, &skill.identity)),
-        );
+        roots.skill_state = real(&crate::state_dir(&opts.state_root, &skill, roots.project()));
         roots.output = format!("output/{name}");
         // Resolving checks the grants against this machine (repository, home, symlinks).
         Grants::resolve(skill.caps(), &roots)?;
@@ -88,6 +83,9 @@ this agent's tool calls are not checked"
             "skills": helpers.digests,
             "roots": roots.project(),
             "enforcement": "not isolated",
+            "runtime": {"disclosure": policy::disclosure_routes(skill.caps()), "agent": agent.settings(), "allow_writes": opts.allow_writes,
+                "allow_commands": opts.allow_commands, "read_only_mcp": opts.read_only_mcp,
+                "work_dir": roots.work_dir, "home": roots.home, "temp": roots.temp},
             "mcp": servers.iter().map(|(n, s)| (n.clone(), s.identity())).collect::<BTreeMap<_, _>>(),
         });
         let consent_file = opts.state_root.join("consent").join(format!(
@@ -137,41 +135,48 @@ this agent's tool calls are not checked"
             .flatten()
             .filter_map(|h| h.as_str().map(str::to_owned))
             .collect::<Vec<_>>();
-        describe(
+        let description = describe(
             &self.skill,
             &self.roots,
             &network,
             &self.helpers,
             &self.servers,
             (
-                "not isolated",
+                true,
                 &["runs in your session with your own access, as far as the grants allow; nothing \
 is reviewed afterwards"
                     .to_string()],
             ),
             true,
+        );
+        format!(
+            "{description}\n  automatic edits: {}  commands: {}  read-only MCP tools: {}",
+            self.opts.allow_writes,
+            self.opts.allow_commands,
+            crate::plain(&self.opts.read_only_mcp.join(", "))
         )
     }
 
     /// What consent this session needs (a first use asks).
     #[must_use]
     pub fn consent(&self) -> consent::Change {
-        let before: Option<Value> = std::fs::read_to_string(&self.consent_file)
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok());
-        match before {
-            Some(before) => consent::change(&before, &self.record),
-            None => {
-                consent::Change::Ask(vec!["first use of this skill in this project".to_string()])
-            }
-        }
+        crate::check_consent(&self.consent_file, &self.record)
     }
 
     /// Record that the user agreed.
     pub fn agree(&self) -> Result<()> {
-        std::fs::create_dir_all(self.consent_file.parent().expect("consent dir"))?;
-        std::fs::write(&self.consent_file, self.record.to_string())?;
-        Ok(())
+        crate::save_consent(&self.consent_file, &self.record, &self.disclosure_routes())
+    }
+
+    /// Declared external routes combined with local access.
+    #[must_use]
+    pub fn disclosure_routes(&self) -> Vec<&'static str> {
+        policy::disclosure_routes(self.skill.caps())
+    }
+
+    /// Record explicit approval for both the grants and possible disclosure.
+    pub fn agree_with_disclosure(&self) -> Result<()> {
+        crate::save_consent(&self.consent_file, &self.record, &[])
     }
 
     /// Write the session's gate configuration and return the variables to set in the agent's
@@ -183,6 +188,17 @@ is reviewed afterwards"
                 self.skill.name,
                 why.join("; ")
             );
+        }
+        for (dir, digest) in std::iter::once((&self.skill.dir, &self.record["manifest"])).chain(
+            self.helpers
+                .available
+                .iter()
+                .map(|(name, _, dir)| (dir, &self.record["skills"][name])),
+        ) {
+            Skill::load(dir)?;
+            if *digest != skill::manifest_digest(dir)? {
+                bail!("skill changed after consent");
+            }
         }
         let dir = self.opts.state_root.join("sessions");
         std::fs::create_dir_all(&dir)?;

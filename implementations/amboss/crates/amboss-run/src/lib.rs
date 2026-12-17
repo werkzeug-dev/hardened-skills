@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! `amboss-run`: run a hardened skill's agent in a sandbox and review its changes as one patch.
-//! The isolated profile of contract 0.5.0, as far as this runtime provides it.
+//! The isolated profile of contract 0.6.0, as far as this runtime provides it.
 //!
 //! Harness-free: the caller (a harness integration) starts the agent and tells amboss what the
 //! agent needs; amboss names no harness.
@@ -62,8 +62,7 @@ pub struct Agent {
     /// its own; the run is then not isolated (I3/I5).
     pub shares_user_state: bool,
     /// The caller routes the agent's tool calls to [`gate::check`] and blocks what it denies.
-    /// Without, `tools` and the `git`/`forge` values are not checked one by one (the sandbox
-    /// still bounds them), and skills cannot run in the user's session.
+    /// Both session and sandboxed runs require this flag.
     pub checks_tools: bool,
 }
 
@@ -144,6 +143,7 @@ pub struct Prepared {
     helpers: Helpers,
     network: Vec<String>,
     unmet: Vec<String>,
+    hidden_history: bool,
     record: Value,
     consent_file: PathBuf,
     agent: Agent,
@@ -156,6 +156,9 @@ pub struct Prepared {
 impl Prepared {
     /// Verify the hardened skill in `skill_dir` and set up its private copy of the project.
     pub fn new(skill_dir: &Path, agent: Agent, opts: Options) -> Result<Self> {
+        if !agent.checks_tools {
+            bail!("the reference runtime requires a harness that checks all tool calls");
+        }
         if !cfg!(target_os = "macos") {
             bail!("amboss runs skills on macOS for now (Seatbelt); Linux (bubblewrap) is planned");
         }
@@ -175,10 +178,7 @@ run; run it interactively, or let it proceed on assumptions it states"
             );
         }
         let mut roots = Roots::detect(&opts.project)?;
-        roots.skill_state = opts
-            .state_root
-            .join("skills")
-            .join(short_id(name, &skill.identity));
+        roots.skill_state = state_dir(&opts.state_root, &skill, roots.project());
         roots.output = format!("output/{name}");
         let grants = Grants::resolve(skill.caps(), &roots)?;
         let servers = user_servers(&skill, &opts.servers)?;
@@ -188,24 +188,33 @@ run; run it interactively, or let it proceed on assumptions it states"
         for dir in ["tmp", "agent-tmp", "cache"] {
             std::fs::create_dir_all(run_dir.join(dir))?;
         }
-        copy_dir(&skill.dir, &run_dir.join("skill"))?;
+        let staged = run_dir.join("skill");
+        copy_dir(&skill.dir, &staged)?;
+        if Skill::load(&staged)?.manifest != skill.manifest {
+            bail!("skill changed during preparation");
+        }
         let helpers = provide_skills(&skill, &opts.skills, Some(&run_dir.join("skills")))?;
         let ws = workspace::prepare(&roots, &grants, &run_dir.join("ws"))?;
         workspace::stage_temp(&roots, &grants, &run_dir.join("tmp"))?;
 
         let network = allowed_hosts(&grants, &roots, &agent.hosts);
-        let unmet = unmet(&agent, &ws, &grants);
+        let hidden_history = ws.git && history_has_hidden(&ws, &grants);
+        let unmet = unmet(&agent, hidden_history);
         let record = json!({
             "capabilities": skill.caps(),
             "context": policy::context(&skill.manifest),
             "activation": policy::activation(&skill.manifest),
             "asks": policy::asks(&skill.manifest),
             "signer": null,
-            "manifest": skill::manifest_digest(&skill.dir)?,
+            "manifest": skill::manifest_digest(&staged)?,
             "instructions": skill::digest(skill.manifest["files"].to_string().as_bytes()),
             "skills": helpers.digests,
             "roots": roots.project(),
-            "enforcement": if unmet.is_empty() { "isolated" } else { "not isolated" },
+            "enforcement": "not isolated",
+            "runtime": {"disclosure": policy::disclosure_routes(skill.caps()), "agent": agent.settings(), "network": network, "allow_read": opts.allow_read,
+                "tools": skill::digest(json!(opts.tools).to_string().as_bytes()), "assume": opts.assume, "interactive": opts.interactive,
+                "forge_variables": opts.forge_tokens.iter().map(|(key,_)| key).collect::<Vec<_>>(),
+                "work_dir": roots.work_dir, "home": roots.home, "temp": roots.temp, "limits": unmet},
             "mcp": servers.iter().map(|(n, s)| (n.clone(), s.identity())).collect::<BTreeMap<_, _>>(),
         });
         let consent_file = opts.state_root.join("consent").join(format!(
@@ -223,6 +232,7 @@ run; run it interactively, or let it proceed on assumptions it states"
             helpers,
             network,
             unmet,
+            hidden_history,
             record,
             consent_file,
             agent,
@@ -251,30 +261,62 @@ run; run it interactively, or let it proceed on assumptions it states"
             .collect()
     }
 
+    /// Status of each contract requirement before launch. The harness must
+    /// establish any unverified properties independently.
+    #[must_use]
+    pub fn enforcement(&self) -> BTreeMap<&'static str, &'static str> {
+        let mut checks = BTreeMap::from([
+            ("I1", "unverified"),
+            ("I2", "unverified"),
+            ("I3", "unverified"),
+            ("I4", "unverified"),
+            ("I5", "unverified"),
+            ("I6", "unverified"),
+            ("I7", "unverified"),
+            ("I8", "unverified"),
+            ("I9", "unverified"),
+            ("I10", "unverified"),
+            ("I11", "unverified"),
+        ]);
+        if !self.ws.git {
+            checks.insert("I8", "verified");
+        }
+        if self.agent.shares_user_state || self.agent.access.keychain {
+            checks.insert("I3", "failed");
+            checks.insert("I5", "failed");
+        }
+        if !self.agent.hosts.is_empty() || self.grants.has("run", "install") {
+            checks.insert("I4", "failed");
+        }
+        if self.hidden_history {
+            checks.insert("I8", "failed");
+        }
+        checks
+    }
+
     /// Identity, risk, grants with resolved paths, what is confirmed, and the enforcement level:
     /// what the user sees before agreeing.
     #[must_use]
     pub fn summary(&self) -> String {
-        let level = if self.unmet.is_empty() {
-            "isolated"
-        } else {
-            "not isolated"
-        };
         let mut text = describe(
             &self.skill,
             &self.roots,
             &self.network,
             &self.helpers,
             &self.servers,
-            (level, &self.unmet),
+            (false, &self.unmet),
             !self.opts.forge_tokens.is_empty(),
         );
-        if !self.agent.checks_tools {
-            text.push_str(
-                "\n  note     commands are not checked one by one (the agent's tool calls are not \
-intercepted); the sandbox still confines files, network and credentials",
-            );
+        if self.disclosure_routes().contains(&"shared agent proxy") {
+            text.push_str("\n  warning  child processes can send local data to the agent hosts");
         }
+        let _ = write!(text, "\n  checks   {}", json!(self.enforcement()));
+        let _ = write!(
+            text,
+            "\n  agent    {}\n  extra reads  {}",
+            self.agent.settings(),
+            json!(self.opts.allow_read)
+        );
         let _ = write!(
             text,
             "\n  copy     {} files the skill may not read are hidden",
@@ -287,22 +329,27 @@ intercepted); the sandbox still confines files, network and credentials",
     /// (README "Consent"). A first run asks.
     #[must_use]
     pub fn consent(&self) -> consent::Change {
-        let before: Option<Value> = std::fs::read_to_string(&self.consent_file)
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok());
-        match before {
-            Some(before) => consent::change(&before, &self.record),
-            None => {
-                consent::Change::Ask(vec!["first run of this skill in this project".to_string()])
-            }
-        }
+        crate::check_consent(&self.consent_file, &self.record)
     }
 
     /// Record that the user agreed to this run's grants.
     pub fn agree(&self) -> Result<()> {
-        std::fs::create_dir_all(self.consent_file.parent().expect("consent dir"))?;
-        std::fs::write(&self.consent_file, self.record.to_string())?;
-        Ok(())
+        crate::save_consent(&self.consent_file, &self.record, &self.disclosure_routes())
+    }
+
+    /// Declared external routes combined with local access.
+    #[must_use]
+    pub fn disclosure_routes(&self) -> Vec<&'static str> {
+        let mut routes = policy::disclosure_routes(self.skill.caps());
+        if !self.agent.hosts.is_empty() && policy::local_access(self.skill.caps()) {
+            routes.push("shared agent proxy");
+        }
+        routes
+    }
+
+    /// Record explicit approval for both the grants and possible disclosure.
+    pub fn agree_with_disclosure(&self) -> Result<()> {
+        crate::save_consent(&self.consent_file, &self.record, &[])
     }
 
     /// The agent's instructions: the task, the run's rules and the skill.
@@ -331,6 +378,9 @@ intercepted); the sandbox still confines files, network and credentials",
     /// directory. Fails unless the user agreed ([`Self::agree`]) to these grants.
     #[allow(clippy::too_many_lines)] // one linear sequence; splitting it hides the order
     pub fn start(mut self, launch: Launch, ui: Arc<dyn Ui>) -> Result<Running> {
+        if launch.program.canonicalize()? != self.agent.program.canonicalize()? {
+            bail!("launch program differs from the approved agent");
+        }
         let assumed = self.assumed();
         if let consent::Change::Ask(why) = self.consent() {
             bail!(
@@ -689,55 +739,7 @@ impl Skill {
 
 /// Refuse what the contract allows but amboss cannot do yet, rather than do it halfway.
 pub(crate) fn refuse_unsupported(skill: &Skill) -> Result<()> {
-    let caps = skill.caps();
-    let mut why = Vec::new();
-    for tool in policy::strings(&caps["tools"]) {
-        if policy::is_package(&tool) {
-            why.push(format!(
-                "tools {tool}: amboss has no sandboxed package installer yet"
-            ));
-        }
-    }
-    if policy::has(caps, "run", "scripts") {
-        why.push("run: scripts: amboss does not run skill scripts yet".into());
-    }
-    if !policy::strings(&caps["browser"]).is_empty() {
-        why.push("browser: amboss has no browser to drive yet".into());
-    }
-    for host in policy::strings(&caps["network"]) {
-        if host.starts_with("*.") {
-            why.push(format!(
-                "network {host}: amboss does not bundle the Public Suffix List, so it cannot \
-check wildcard hosts"
-            ));
-        } else if host.starts_with('{') {
-            why.push(format!(
-                "network {host}: typed hosts need a consent prompt amboss does not have yet"
-            ));
-        }
-    }
-    for (id, service) in policy::services(caps) {
-        let route = &service["via"];
-        let problem = if policy::strings(&service["access"]).contains(&"spend".to_string()) {
-            Some("spend needs a budget set at consent, which amboss does not have yet")
-        } else if service.get("account").is_some() || service.get("repo").is_some() {
-            Some("accounts and targets bound at consent are not supported yet")
-        } else if service.get("credentials").is_some() {
-            Some("amboss cannot store service credentials yet")
-        } else if route.get("http").is_some() {
-            Some("amboss has no HTTP broker yet")
-        } else if route["mcp"]
-            .as_str()
-            .is_some_and(|m| m.starts_with("https://") || m.starts_with("~~"))
-        {
-            Some("amboss reaches only MCP servers from your configuration, by name")
-        } else {
-            None
-        };
-        if let Some(problem) = problem {
-            why.push(format!("services.{id}: {problem}"));
-        }
-    }
+    let why = policy::unsupported(skill.caps());
     if why.is_empty() {
         Ok(())
     } else {
@@ -772,6 +774,49 @@ pub(crate) fn user_servers(
     Ok(servers)
 }
 
+fn check_consent(path: &Path, record: &Value) -> consent::Change {
+    match std::fs::read(path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+    {
+        Some(before) => consent::change(&before, record),
+        None => consent::Change::Ask(vec![
+            "no valid consent for this skill in this project".into(),
+        ]),
+    }
+}
+
+fn save_consent(path: &Path, record: &Value, unapproved: &[&str]) -> Result<()> {
+    if !unapproved.is_empty() {
+        bail!(
+            "local data can leave through {}. Obtain explicit approval before calling agree_with_disclosure",
+            unapproved.join(", ")
+        );
+    }
+    let dir = path.parent().context("missing consent directory")?;
+    std::fs::create_dir_all(dir)?;
+    let file = tempfile::NamedTempFile::new_in(dir)?;
+    serde_json::to_writer(file.as_file(), record)?;
+    file.persist(path)?;
+    Ok(())
+}
+
+fn state_dir(root: &Path, skill: &Skill, project: &Path) -> PathBuf {
+    let id = |bytes: &[u8]| skill::digest(bytes)["sha256:".len()..].to_string();
+    root.join("skills")
+        .join(id(project.as_os_str().as_encoded_bytes()))
+        .join(short_id(&skill.name, &skill.identity))
+}
+
+impl Agent {
+    fn settings(&self) -> Value {
+        json!({"program": self.program, "hosts": self.hosts, "checks_tools": self.checks_tools,
+            "shares_user_state": self.shares_user_state, "read": self.access.read,
+            "write": self.access.write, "hide": self.access.hide, "protect": self.access.protect,
+            "keychain": self.access.keychain})
+    }
+}
+
 /// `<name>-<first 12 hex digits of sha256(key)>`.
 fn short_id(name: &str, key: &str) -> String {
     let digest = skill::digest(key.as_bytes());
@@ -789,16 +834,19 @@ fn short_id(name: &str, key: &str) -> String {
 }
 
 /// Requirements of the isolated profile this run does not meet, in words.
-fn unmet(agent: &Agent, ws: &Workspace, grants: &Grants) -> Vec<String> {
-    let mut out = Vec::new();
-    if agent.shares_user_state {
+fn unmet(agent: &Agent, hidden_history: bool) -> Vec<String> {
+    let mut out = vec![
+        "I4: the agent and its children share one proxy.".to_string(),
+        "I11: the harness must stop all child processes.".to_string(),
+    ];
+    if agent.shares_user_state || agent.access.keychain {
         out.push(
             "I3/I5: the agent uses the user's own agent state or login, so the run can change \
 agent configuration and reach the login"
                 .to_string(),
         );
     }
-    if ws.git && ws.hidden > 0 && history_has_hidden(ws, grants) {
+    if hidden_history {
         out.push(
             "I8: the repository's history contains files this skill may not read (git can show \
 them)"
@@ -813,13 +861,16 @@ fn history_has_hidden(ws: &Workspace, grants: &Grants) -> bool {
     let Ok(out) = Command::new("git")
         .arg("-C")
         .arg(&ws.origin)
-        .args(["log", "--all", "--format=", "--name-only"])
+        .args(["log", "--all", "--format=", "--name-only", "-z"])
         .output()
     else {
         return true;
     };
+    if !out.status.success() {
+        return true;
+    }
     String::from_utf8_lossy(&out.stdout)
-        .lines()
+        .split('\0')
         .filter(|l| !l.is_empty())
         .any(|p| policy::forbidden(p, false) || !grants.sees(p))
 }
@@ -1208,7 +1259,7 @@ fn provide_skills(
                 unavailable("does not match its pinned digest");
                 continue;
             }
-            None if other.manifest["source"]["repo"].as_str() != our_repo => {
+            None if our_repo.is_none() || other.manifest["source"]["repo"].as_str() != our_repo => {
                 unavailable("comes from another source; pin it to use it");
                 continue;
             }
@@ -1218,12 +1269,30 @@ fn provide_skills(
             unavailable("needs the user's conversation");
             continue;
         }
+        if other.name != name
+            || other.caps() != skill.caps()
+            || policy::asks(&other.manifest) != policy::asks(&skill.manifest)
+            || policy::context(&other.manifest) != policy::context(&skill.manifest)
+            || other.manifest.get("skills").is_some()
+            || ["read", "write"]
+                .iter()
+                .flat_map(|k| policy::strings(&other.caps()[k]))
+                .any(|p| p.starts_with("$SKILL_STATE") || p.starts_with("$OUTPUT_DIR"))
+        {
+            unavailable("needs a separate permission boundary");
+            continue;
+        }
         // An isolated run gets copies inside the run; a session reads them in place.
         let dst = match into {
             Some(into) => {
                 std::fs::create_dir_all(into)?;
                 let dst = into.join(name);
                 copy_dir(&dir, &dst)?;
+                if Skill::load(&dst)?.manifest != other.manifest
+                    || skill::manifest_digest(&dst)? != digest
+                {
+                    bail!("helper changed during preparation");
+                }
                 dst
             }
             None => dir.clone(),
@@ -1275,7 +1344,7 @@ fn describe(
     network: &[String],
     helpers: &Helpers,
     servers: &BTreeMap<String, mcp::Server>,
-    (level, unmet): (&str, &[String]),
+    (session, unmet): (bool, &[String]),
     forge_token: bool,
 ) -> String {
     let caps = skill.caps();
@@ -1334,7 +1403,9 @@ fn describe(
         lines.push(format!("  read     {}", resolve(path)));
     }
     for path in &write {
-        let how = if path.starts_with("$SKILL_STATE") {
+        let how = if session {
+            "direct session change"
+        } else if path.starts_with("$SKILL_STATE") {
             "kept between runs, not reviewed"
         } else if path.starts_with("$TEMP_DIR") || path.starts_with("$OUTPUT_DIR") {
             "new files only, reviewed"
@@ -1452,7 +1523,17 @@ repository"
             names.join(", ")
         ));
     }
-    lines.push(format!("  level    {level}"));
+    for reason in &helpers.unavailable {
+        lines.push(format!("  skipped  {reason}"));
+    }
+    let routes = policy::disclosure_routes(caps);
+    if !routes.is_empty() {
+        lines.push(format!(
+            "  warning  local data can leave through {}. Approval covers these routes.",
+            routes.join(", ")
+        ));
+    }
+    lines.push("  level    not isolated".into());
     for reason in unmet {
         lines.push(format!("           {reason}"));
     }
@@ -1493,9 +1574,7 @@ fn allowed_hosts(grants: &Grants, roots: &Roots, agent_hosts: &[String]) -> Vec<
     );
     hosts.retain(|h| h != "localhost");
     let forge = grants.has("forge", "read");
-    if (forge || grants.uses_git())
-        && let Some(host) = remote_host(roots.project())
-    {
+    if forge && let Some(host) = remote_host(roots.project()) {
         if host == "github.com" {
             hosts.extend(GITHUB_HOSTS.iter().map(|s| (*s).to_string()));
         } else {
@@ -1702,7 +1781,7 @@ mod tests {
             &[],
             &Helpers::default(),
             &BTreeMap::new(),
-            ("isolated", &[]),
+            (false, &[]),
             true,
         );
         assert!(text.contains(
@@ -1714,6 +1793,32 @@ unverified)"
         assert!(text.contains(&format!("{}/output/demo/**", root.join("p").display())));
         assert!(text.contains("confirm  sub-agents"));
         assert!(!text.contains("network"), "{text}");
+    }
+
+    #[test]
+    fn state_is_scoped_and_helpers_cannot_inherit_different_grants() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let helper = make_skill(&root.join("helper"), "helper", "capabilities: {}\n").unwrap();
+        let digest = skill::manifest_digest(&helper.dir).unwrap();
+        let main = make_skill(
+            &root.join("main"),
+            "main",
+            &format!(
+                "capabilities: {{\"write\":[\"$WORK_DIR/**\"]}}\nskills: [\"helper@{digest}\"]\n"
+            ),
+        )
+        .unwrap();
+        assert_ne!(
+            state_dir(root, &main, Path::new("/a")),
+            state_dir(root, &main, Path::new("/b"))
+        );
+        let helpers = provide_skills(&main, &BTreeMap::new(), None).unwrap();
+        assert_eq!(
+            helpers.unavailable,
+            ["helper (needs a separate permission boundary)"]
+        );
+        assert!(helpers.available.is_empty());
     }
 
     #[test]

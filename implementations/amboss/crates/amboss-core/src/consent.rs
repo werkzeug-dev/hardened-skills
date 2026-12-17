@@ -23,6 +23,11 @@ pub enum Change {
 #[must_use]
 pub fn change(before: &Value, after: &Value) -> Change {
     let mut ask = Vec::new();
+    if before["runtime"] != after["runtime"] {
+        ask.push(
+            "agent access, resolved paths, runtime limits or automatic permissions changed".into(),
+        );
+    }
     if before["roots"] != after["roots"] {
         ask.push("the grants resolve to different paths (another project)".to_string());
     }
