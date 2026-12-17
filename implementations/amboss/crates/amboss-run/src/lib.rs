@@ -26,11 +26,12 @@ pub mod workspace;
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::io::{BufRead, BufReader, Write};
-use std::os::unix::net::{UnixListener, UnixStream};
+use std::io::{BufReader, Write};
+use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
+use std::sync::mpsc;
 use std::thread::JoinHandle;
 
 use amboss_core::{consent, policy, skill};
@@ -501,9 +502,13 @@ run; run it interactively, or let it proceed on assumptions it states"
             clients: BTreeMap::new(),
             cwd: self.roots.project().to_path_buf(),
         };
+        listener.set_nonblocking(true)?;
+        let (stop, stopped) = mpsc::channel();
         let broker_shared = shared.clone();
-        let handle = std::thread::spawn(move || broker(&listener, &broker_shared, mcp, &*ui));
+        let handle =
+            std::thread::spawn(move || broker(&listener, &broker_shared, mcp, &*ui, &stopped));
         Ok(Running {
+            stop,
             launch: wrapped,
             servers,
             shared,
@@ -535,7 +540,8 @@ pub struct Running {
     /// and a stand-in for each of the user's servers the skill uses, under that server's name.
     pub servers: Vec<(String, Launch)>,
     shared: Arc<Shared>,
-    handle: JoinHandle<()>,
+    handle: JoinHandle<Result<()>>,
+    stop: mpsc::Sender<()>,
     proxy: proxy::Proxy,
     roots: Roots,
     assumed: bool,
@@ -547,11 +553,10 @@ impl Running {
     /// The agent is done: stop the broker and the proxy, and compare the private copy with the
     /// project.
     pub fn finish(self) -> Result<Finished> {
-        // Wake the broker so it sees the run is over.
-        if let Ok(mut s) = UnixStream::connect(&self.shared.cfg.broker) {
-            let _ = writeln!(s, "{}", json!({ "kind": "stop" }));
-        }
-        let _ = self.handle.join();
+        drop(self.stop);
+        self.handle
+            .join()
+            .map_err(|_| anyhow::anyhow!("broker panicked"))??;
         let decisions = std::fs::read_to_string(self.run_dir.join("gate.log")).unwrap_or_default();
         let activity = activity(&self.proxy.blocked(), &decisions);
         drop(self.proxy);
@@ -634,16 +639,38 @@ fn last_wins(env: Vec<(String, String)>) -> Vec<(String, String)> {
 /// The broker: outside the sandbox, answers the tools server's requests. Outward actions and MCP
 /// calls are checked again here against the grants (the run can write files the tools server
 /// reads), confirmed with the user and run with the user's credentials; questions go to the user.
-fn broker(listener: &UnixListener, shared: &Shared, mut mcp: Mcp, ui: &dyn Ui) {
-    for stream in listener.incoming() {
-        let Ok(mut stream) = stream else { continue };
-        let mut line = String::new();
-        if BufReader::new(&stream).read_line(&mut line).is_err() {
+fn broker(
+    listener: &UnixListener,
+    shared: &Shared,
+    mut mcp: Mcp,
+    ui: &dyn Ui,
+    stopped: &mpsc::Receiver<()>,
+) -> Result<()> {
+    while matches!(stopped.try_recv(), Err(mpsc::TryRecvError::Empty)) {
+        let mut stream = match listener.accept() {
+            Ok((socket, _)) => socket,
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                let _ = stopped.recv_timeout(std::time::Duration::from_millis(20));
+                continue;
+            }
+            Err(e) => return Err(e.into()),
+        };
+        stream.set_nonblocking(false)?;
+        let timeout = std::time::Duration::from_secs(5);
+        let Ok(socket) = stream.try_clone() else {
+            continue;
+        };
+        if stream.set_write_timeout(Some(timeout)).is_err() {
             continue;
         }
-        let request: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
+        let Ok(line) = mcp::frame(
+            &mut BufReader::new(socket),
+            std::time::Instant::now() + timeout,
+        ) else {
+            continue;
+        };
+        let request: Value = serde_json::from_slice(&line).unwrap_or(Value::Null);
         let (ok, output) = match request["kind"].as_str() {
-            Some("stop") => return,
             Some("ask") if shared.cfg.asks => {
                 match ui.ask(request["question"].as_str().unwrap_or("")) {
                     Some(answer) => (true, answer),
@@ -673,6 +700,7 @@ fn broker(listener: &UnixListener, shared: &Shared, mut mcp: Mcp, ui: &dyn Ui) {
         };
         let _ = writeln!(stream, "{}", json!({ "ok": ok, "output": output }));
     }
+    Ok(())
 }
 
 /// Everything about the skill being run.
