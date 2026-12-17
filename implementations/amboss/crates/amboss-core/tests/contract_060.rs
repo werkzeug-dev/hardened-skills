@@ -8,7 +8,7 @@ use amboss_core::{command, consent, glob, policy, skill};
 use serde_json::{Value, json};
 
 fn contract() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../contract/0.6.0")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../contract/0.6.0")
 }
 
 fn load(rel: &str) -> Value {

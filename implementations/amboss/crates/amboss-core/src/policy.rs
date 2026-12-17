@@ -19,13 +19,13 @@ static VALIDATOR: LazyLock<jsonschema::Validator> = LazyLock::new(|| {
 });
 
 const FORBIDDEN_LIST: &str =
-    include_str!("../../../contract/0.6.0/conformance/lists/forbidden.json");
+    include_str!("../../../../../contract/0.6.0/conformance/lists/forbidden.json");
 const REVIEW_LIST: &str =
-    include_str!("../../../contract/0.6.0/conformance/lists/review-highlight.json");
+    include_str!("../../../../../contract/0.6.0/conformance/lists/review-highlight.json");
 const LOCAL_PORTS_LIST: &str =
-    include_str!("../../../contract/0.6.0/conformance/lists/local-ports.json");
+    include_str!("../../../../../contract/0.6.0/conformance/lists/local-ports.json");
 const CODE_LIST: &str =
-    include_str!("../../../contract/0.6.0/conformance/lists/code-extensions.json");
+    include_str!("../../../../../contract/0.6.0/conformance/lists/code-extensions.json");
 
 /// Only restricts activation, so a hardened skill may keep it (value `true`).
 const DISABLE_MODEL_INVOCATION: &str = "disable-model-invocation";

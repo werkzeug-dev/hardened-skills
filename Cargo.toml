@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/amboss", "crates/amboss-core", "crates/amboss-run"]
+members = ["implementations/amboss/crates/*"]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,7 +11,7 @@ repository = "https://github.com/werkzeug-dev/hardened-skills"
 publish = false
 
 [workspace.dependencies]
-amboss-core = { path = "crates/amboss-core" }
+amboss-core = { path = "implementations/amboss/crates/amboss-core" }
 
 anyhow = "1.0.105"
 clap = { version = "4.5", features = ["derive"] }

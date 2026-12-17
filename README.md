@@ -43,7 +43,7 @@ Seatbelt cannot limit it to servers the run starts.
 ## Usage
 
 ```bash
-cargo install --path crates/amboss
+cargo install --path implementations/amboss/crates/amboss
 ```
 
 ```bash
@@ -148,7 +148,7 @@ The gate allows reads inside `read`, asks for edits inside `write` (or allows th
 classified read-only), and denies everything outside the grants and every forbidden path. The harness
 asks through its own permission prompt.
 
-`crates/amboss-run/tests/run.rs` drives a whole run with `/bin/sh` as the agent, and a session's
+`implementations/amboss/crates/amboss-run/tests/run.rs` drives a whole run with `/bin/sh` as the agent, and a session's
 consent and gate.
 
 Known limits: commits made in the sandbox are unsigned; contents of hidden tracked files stay in the
@@ -193,9 +193,9 @@ use instead.
 |---|---|
 | `contract/<version>/` | rules, JSON Schema and conformance suite, one directory per contract version |
 | `registry/<skill>/<version>/` | hardened skills, verified by `cargo test` |
-| `crates/amboss` | CLI |
-| `crates/amboss-core` | skill model, lint, policy and command checks, consent, `harden`, agent hand-off |
-| `crates/amboss-run` | harness-free runtime library: workspace clone, Seatbelt profile, egress proxy, gate, tools server, broker, patch review |
+| `implementations/amboss/crates/amboss` | CLI |
+| `implementations/amboss/crates/amboss-core` | skill model, lint, policy and command checks, consent, `harden`, agent hand-off |
+| `implementations/amboss/crates/amboss-run` | harness-free runtime library: workspace clone, Seatbelt profile, egress proxy, gate, tools server, broker, patch review |
 
 The toolchain is pinned in `rust-toolchain.toml`.
 

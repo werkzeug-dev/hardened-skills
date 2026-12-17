@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 fn validator() -> jsonschema::Validator {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../contract/0.6.0/hardened-skill.schema.json"
+        "/../../../../contract/0.6.0/hardened-skill.schema.json"
     );
     let schema: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     jsonschema::validator_for(&schema).unwrap()

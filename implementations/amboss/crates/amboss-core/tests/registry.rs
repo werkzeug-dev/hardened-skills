@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use amboss_core::{policy, skill};
 
 fn registry() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../registry")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../registry")
 }
 
 fn entries() -> Vec<PathBuf> {
