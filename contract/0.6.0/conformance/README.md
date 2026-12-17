@@ -6,6 +6,7 @@ as YAML text so parsing rules can be tested too.
 | File | Layer | What it checks |
 |---|---|---|
 | [manifests.json](manifests.json) | manifest | whole manifests: valid or not, and which rule rejects them |
+| [directories.json](directories.json) | manifest | UTF-8 skill files, integrity, final key placement and manifest digest |
 | [values.json](values.json) | manifest | single paths, tools, hosts, provider and browser values and skill references |
 | [paths.json](paths.json) | manifest | glob matching, placeholder resolution, forbidden targets (`hidden`, `read-only`) |
 | [commands.json](commands.json) | manifest | tool pattern matching and wrapper unwrapping |
@@ -38,12 +39,36 @@ A valid manifest passes every rule. An invalid one is rejected by at least the r
 
 ## Claiming conformance
 
-- **manifest**: a harness passes `manifests.json`, `values.json`, `paths.json`, `commands.json`,
+- **manifest**: a harness passes `manifests.json`, `directories.json`, `values.json`, `paths.json`, `commands.json`,
   `risk-classes.json` and `consent.json`.
 - **manifest + isolated**: additionally passes `decisions.json` in its isolated runs.
 
-The reference implementation checks the manifest layer in
-`crates/amboss-core/tests/contract_060.rs`, except the `resolution` cases of `paths.json` and
-all of `decisions.json`, which it does not check by machine yet, and the `values.json` cases
-marked `needs: public-suffix-list`, which it skips. The suite is a draft and grows with every
-finding; a case added here is a requirement, not an example.
+For the isolated layer, also demonstrate I1 through I11 on the target host.
+An abstract decision test cannot establish OS isolation. A skipped mandatory case prevents a
+complete claim. See [implementation status](../../../implementations/README.md) for known gaps.
+
+## Run the suite
+
+Read each JSON file from this directory. Use its description and named sections to construct
+inputs. Start each case with fresh state. Do not select behaviour from a case ID, expected
+verdict or rejection rule. Check both acceptance and rejection. Compare the digest of each
+valid directory with the expected digest. Record skipped cases separately from passed cases.
+
+[Reproduce the Rust and Python results](../../../CONTRIBUTING.md#verification).
+No implementation is required to use their code.
+
+## Test another reader
+
+The archive includes a Python 3 driver that uses only the standard library.
+Run it from the archive root with a trusted reader executable. The driver supplies one
+directory argument per process. It never runs the contents of a skill.
+
+```sh
+python3 tools/check_reader.py -- amboss inspect --json
+```
+
+Write a JSON array with one object to standard output. For a valid directory,
+exit with 0 and include the exact `manifest_digest`. For an invalid directory,
+exit with 1 and include a nonempty `error` string. Any other exit status,
+invalid output or timeout fails the case. This interface is optional test tooling.
+The directory group alone cannot establish conformance.

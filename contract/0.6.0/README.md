@@ -1,8 +1,8 @@
-# Hardened skill contract 0.6.0 (draft)
+# Hardened Skills Specification 0.6.0
 
-**Status: draft.** Not published and not yet implemented: `amboss` implements
-[0.5.0](../0.5.0/README.md). Published versions are immutable; this one may change until it is
-published.
+**Editor’s draft.** This version can change. Published versions are immutable.
+See the [specification index](../README.md), [conformance suite](conformance/README.md)
+and [implementation status](../../implementations/README.md). No implementation defines the standard.
 
 A hardened skill is an [Agent Skill](https://agentskills.io/specification) whose frontmatter
 carries a manifest, `hardened`, that declares what the skill needs and pins every file. A **harness** (the program
@@ -1023,13 +1023,13 @@ after unpacking.
 
 ## Conformance
 
-The [0.6.0 suite](conformance/README.md) has the layout of the
+The [0.6.0 suite](conformance/README.md) adds directory verification to the layout of the
 [0.5.0 suite](../0.5.0/conformance/README.md): manifests, values, paths, tool patterns, risk classes
 and consent, decisions, and the lists (forbidden targets, highlighted review files, code extensions,
 the program-to-capability mapping, programs that are never patterns, local ports), with cases for
 quoting, services, tools, hosts and activation. Still to come:
 
-- **parsing**: frontmatter extraction and duplicate `hardened` keys in whole `SKILL.md` files;
+- **parsing**: additional Unicode and parser disagreement cases;
 - **hosts**: the Public Suffix List itself (cases that need it are marked), typed values, address
   ranges;
 - **services**: account pinning;
