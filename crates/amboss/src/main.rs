@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 //! `amboss`: harden Agent Skills and check them against the contract. Running them is the
 //! `amboss-run` library's job, driven by a harness integration.
 

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 //! macOS Seatbelt profile for the skill's agent process and everything it starts.
 //!
 //! Reads: denied everywhere except the system, the toolchain, the run directory (clone, skill,

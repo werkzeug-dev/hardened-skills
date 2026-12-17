@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 //! Egress allowlist: a local HTTP proxy the sandbox may talk to, and nothing else.
 //! HTTPS goes through `CONNECT host:port`; plain HTTP through absolute-form requests.
 //! Names are resolved here, and connections to loopback, private, link-local and multicast

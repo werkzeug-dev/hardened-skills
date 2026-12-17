@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 //! Hand-off to a local coding agent CLI (claude / codex) that proposes a skill's capabilities.
 //!
 //! The skill being hardened is untrusted input. The agent therefore runs with no tools, in an

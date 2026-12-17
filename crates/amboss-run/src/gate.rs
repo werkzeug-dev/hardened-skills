@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 //! Permission gate: decides each action the agent takes against the skill's capabilities.
 //!
 //! Harness-free: the harness integration translates its own tool calls (a hook's input) into an

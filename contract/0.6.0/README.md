@@ -1133,26 +1133,24 @@ Rules:
 1. **CLI brokering.** Running a vendor CLI in a broker sandbox, under an allowlist profile, with the
    user's credential store, is untested. It decides about 30 points of install-weighted coverage.
    Build the broker and the Lark, `sf` and `gcloud` profiles before publishing.
-2. **License.** Proposal: this document under CC-BY-4.0, schema and conformance suite under
-   Apache-2.0, so vendors can build on them; the reference tool stays AGPL-3.0-or-later.
-3. **Shared state.** `$SKILL_STATE` is per skill and shared across projects; a publisher's 117 skills
+2. **Shared state.** `$SKILL_STATE` is per skill and shared across projects; a publisher's 117 skills
    want one profile, and some skills would be safer with state per repository. May skills with the
    same channel and signer share one state directory, and should state be per repository by default?
-4. **Resource needs.** GPUs and large model downloads have no field and fail at run time. A
+3. **Resource needs.** GPUs and large model downloads have no field and fail at run time. A
    non-grant `requires` hint is reserved.
-5. **Scoped offensive work.** A `{target}` host makes a pentest playbook's target explicit. What
+4. **Scoped offensive work.** A `{target}` host makes a pentest playbook's target explicit. What
    must consent say for it to count as authorized?
-6. **Scoped forge tokens.** Creating them needs a forge app or the user's own fine-grained token per
+5. **Scoped forge tokens.** Creating them needs a forge app or the user's own fine-grained token per
    repository. Is that an acceptable setup step, and should the contract say how a harness obtains
    them?
-7. **`$SKILL_STATE` limits.** Should the contract cap its size, or require the harness to show its
+6. **`$SKILL_STATE` limits.** Should the contract cap its size, or require the harness to show its
    size and offer to clear it?
-8. **`*.domain`.** The Public Suffix List is not a tenant-safety list (`*.atlassian.net`,
+7. **`*.domain`.** The Public Suffix List is not a tenant-safety list (`*.atlassian.net`,
    `*.zendesk.com` are not on it). Should 0.6.0 drop `*.` in favour of `{label}.domain`? Check the
    survey for skills that need it.
-9. **Self-hosted instances.** Typed hosts on private addresses are refused, which blocks the
+8. **Self-hosted instances.** Typed hosts on private addresses are refused, which blocks the
    self-hosted GitLab or Jira on the user's LAN. Is a per-address user confirmation safe enough?
-10. **Granularity.** `forge` write covers issues and pull requests alike, and `git: local` covers
+9. **Granularity.** `forge` write covers issues and pull requests alike, and `git: local` covers
     commits and history rewrites (reset, rebase, amend) alike. Skills that only file issues or
     only commit are granted more than they use ([registry migration notes](../../registry/README.md#migration-notes-050-to-060)).
     Should 0.6.0 split them again?

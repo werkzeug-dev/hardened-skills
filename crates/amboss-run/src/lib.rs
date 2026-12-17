@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 //! `amboss-run`: run a hardened skill's agent in a sandbox and review its changes as one patch.
 //! The isolated profile of contract 0.5.0, as far as this runtime provides it.
 //!

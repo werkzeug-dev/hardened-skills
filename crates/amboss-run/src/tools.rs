@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 //! amboss's MCP server inside the sandbox, started by the agent like any stdio MCP server.
 //!
 //! As `amboss` it offers `outward` (git push, forge writes) and, for skills with `asks: true`,

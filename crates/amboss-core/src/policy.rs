@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 //! Contract checks for hardened skills: schema, the rules the schema cannot express, integrity,
 //! forbidden targets, risk classes. The contract's lists come from its conformance suite.
 

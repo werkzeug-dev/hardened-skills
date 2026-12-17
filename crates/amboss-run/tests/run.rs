@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 //! A whole run through the library, as a harness integration drives it, with `/bin/sh` as the
 //! agent: consent, the sandbox, the egress proxy and the review.
 #![cfg(target_os = "macos")]

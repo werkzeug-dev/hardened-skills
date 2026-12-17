@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 //! The user's MCP servers, reached from outside the sandbox (README "MCP tools").
 //!
 //! Servers often hold credentials, and a run never holds outward-capable credentials, so they do

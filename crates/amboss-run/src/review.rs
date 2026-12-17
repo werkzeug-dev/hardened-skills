@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 //! One patch at the end: which changes are kept (and why), which are dropped, new commits;
 //! then apply them to the user's project.
 

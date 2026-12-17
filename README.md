@@ -201,4 +201,8 @@ The toolchain is pinned in `rust-toolchain.toml`.
 
 ## License
 
-AGPL-3.0-or-later. Skills in `registry/` keep their upstream licenses.
+- [Apache-2.0](LICENSES/Apache-2.0.txt) covers all project software, schemas, test data and original examples.
+- [CC BY 4.0](LICENSES/CC-BY-4.0.txt) covers the specification text and documentation.
+- Registry skills retain their upstream licenses.
+
+See the [license map](LICENSE) for details and suggested attribution.

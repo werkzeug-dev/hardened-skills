@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 //! Shell commands as the contract sees them (README "Tools"): shell lines split into
 //! argv, wrappers unwrapped to the command they run, patterns matched against argv, and the
 //! capability a command needs, from the conformance suite's command list.

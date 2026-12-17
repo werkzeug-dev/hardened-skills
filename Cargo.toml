@@ -6,7 +6,7 @@ members = ["crates/amboss", "crates/amboss-core", "crates/amboss-run"]
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
-license = "AGPL-3.0-or-later"
+license = "Apache-2.0"
 repository = "https://github.com/werkzeug-dev/hardened-skills"
 publish = false
 

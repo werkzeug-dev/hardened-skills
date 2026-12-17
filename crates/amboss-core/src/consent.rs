@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 //! Consent (README "Consent"): what a harness does before a run, given the consent record and the
 //! skill now. Records are JSON objects with `capabilities`, `context`, `activation`, `asks`, `signer`,
 //! `manifest` (manifest digest), `instructions` (digest of the files), `skills` (name → resolved manifest digest), `roots`

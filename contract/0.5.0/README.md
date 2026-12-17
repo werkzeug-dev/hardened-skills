@@ -589,12 +589,10 @@ Rules:
 
 ## Open questions
 
-1. **License.** Proposal: this document under CC-BY-4.0, schema and conformance suite under
-   Apache-2.0, so vendors can build on them; the reference tool stays AGPL-3.0-or-later.
-2. **Scoped forge tokens.** Creating them needs a forge app (for example a GitHub App) or the
+1. **Scoped forge tokens.** Creating them needs a forge app (for example a GitHub App) or the
    user's own fine-grained token per repository. Is that an acceptable setup step for harness users,
    and should the contract say how a harness obtains them?
-3. **`$SKILL_STATE` limits.** Should the contract cap its size, or require the harness to show its
+2. **`$SKILL_STATE` limits.** Should the contract cap its size, or require the harness to show its
    size and offer to clear it?
 
 ## Decided in review

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 //! The skill's view of the project: a copy-on-write clone that holds only what it may read,
 //! and the changes it made, found by comparing the clone with the original afterwards.
 

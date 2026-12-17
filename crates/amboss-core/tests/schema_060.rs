@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 //! The 0.6.0 draft schema accepts the README example and rejects the 0.5.0 shapes it replaced
 //! and the red-team cases it can express.
 // ponytail: schema smoke test only; the 0.6.0 conformance suite comes with the implementation.

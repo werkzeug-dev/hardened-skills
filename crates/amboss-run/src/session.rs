@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 //! A skill in the user's own session: `context: conversation` skills, and isolated skills a user
 //! chooses to use there. Always **not isolated** (contract "Conversation mapping"): the agent acts
 //! with the user's own access where the harness's permission rules allow, and nothing is

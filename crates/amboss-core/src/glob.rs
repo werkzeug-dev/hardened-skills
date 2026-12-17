@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 //! Contract globs on `/`-separated paths: `*` within one segment, `**` across zero or more segments.
 
 /// Whether `path` matches `pattern` (both relative, or both starting with the same placeholder).

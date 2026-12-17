@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 //
 // Plugin contract between a hardened skill bundle (.wasm) and the host that runs it.
 // The hardened SKILL.md and every bundled file travel as custom sections of the component

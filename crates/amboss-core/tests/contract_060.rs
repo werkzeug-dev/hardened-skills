@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 //! amboss-core against the manifest layer of the 0.6.0 conformance suite.
 
 use std::fs;
