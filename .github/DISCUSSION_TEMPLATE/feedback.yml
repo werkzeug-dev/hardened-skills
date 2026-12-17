@@ -4,7 +4,7 @@ body:
     attributes:
       value: |
         Use this form to comment on the [specification draft](https://github.com/werkzeug-dev/hardened-skills/blob/main/contract/0.1.0/README.md).
-        One discussion per problem keeps the thread useful. The [open questions](https://github.com/werkzeug-dev/hardened-skills/discussions/categories/ideas) each have a discussion already: comment there instead of starting a new one.
+        Start one discussion per problem. To answer an open question, reply to the pinned “Start here” discussion.
         A change to the text itself goes through a [proposal](https://github.com/werkzeug-dev/hardened-skills/blob/main/GOVERNANCE.md) once the discussion has settled.
   - type: dropdown
     id: section
