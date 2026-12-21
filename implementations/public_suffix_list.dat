@@ -2,8 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 // Source: https://publicsuffix.org/list/public_suffix_list.dat
-// VERSION: 2026-12-17_07-21-38_UTC
-// COMMIT: d55ac0cfb7319178f9a0fa26a12a5d259a553226
+// VERSION: 2026-12-18_13-31-53_UTC
+// COMMIT: 12c041cdee5e0c1f58bbb79e9b5bb8866d556023
 // Modified by tools/update_psl.py: ASCII rules with ancestors.
 !city.kawasaki.jp
 !city.kitakyushu.jp
@@ -2440,6 +2440,7 @@ customer-oci.com
 customer.mythic-beasts.com
 customer.speedpartner.de
 cutegirl.jp
+cutveysites.com
 cv
 cv.ua
 cw
@@ -5847,6 +5848,7 @@ littlestar.jp
 live
 live-on.net
 live-website.com
+liveme.page
 living
 livorno.it
 lk
@@ -5861,6 +5863,7 @@ loans
 loc.cc
 localcert.dev
 localcert.net
+localhost.cc
 localplayer.dev
 localto.net
 localtonet.com
@@ -6067,6 +6070,7 @@ matsuzaki.shizuoka.jp
 matta-varjjat.no
 mattel
 mayfirst.info
+mazeusercontent.co
 mazowsze.pl
 mazury.pl
 mb.ca
@@ -7386,6 +7390,7 @@ onamp.dev
 oncilla.mythic-beasts.com
 ondigitalocean.app
 one
+one9x.app
 ong
 ong.br
 onga.fukuoka.jp
@@ -7751,6 +7756,7 @@ parts
 party
 party.eus
 passenger-association.aero
+path.build
 patria.bo
 pavia.it
 pay
@@ -7871,6 +7877,7 @@ pley.games
 plo.ps
 plock.pl
 plumbing
+plurabase.app
 plurinacional.bo
 plus
 ply.gg
@@ -8250,6 +8257,7 @@ richardli
 ricoh
 rieti.it
 rifu.miyagi.jp
+rigaway.app
 riik.ee
 rikubetsu.hokkaido.jp
 rikuzentakata.iwate.jp
@@ -10123,6 +10131,7 @@ uji.kyoto.jp
 ujiie.tochigi.jp
 ujitawara.kyoto.jp
 uk
+uk.app
 uk.cc
 uk.com
 uk.eu.org
